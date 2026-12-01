@@ -2,7 +2,7 @@ name: Yeni Veri Düzenleme Botu
 
 on:
   schedule:
-- cron: "*/5 * * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -16,31 +16,39 @@ concurrency:
 jobs:
   bilgi-duzenleme:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 15
     steps:
-- name: Depoyu Klonla
+      - name: Depoyu Klonla
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
-      
-- name: Python Kurulumu
+
+      - name: Python Kurulumu
         uses: actions/setup-python@v5
         with:
           python-version: "3.10"
-      
-- name: Yeni Veri Botunu Çalıştır
-        run: |
-          python3 tools/yeni_veri_botu.py
-      
-- name: Değişiklikleri Git'e Kaydet ve Push Et
+
+      - name: Yeni Veri Botunu 1.5 Dakikada Bir Çalıştır
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git add data/ state/
-          if git diff --staged --quiet; then
-            echo "Değişiklik yok, commit atlanıyor."
-          else
-            git commit -m "auto(data): yeni veri botu ile dosyalar sıkıştırıldı ve düzenlendi [skip ci]"
-            git push origin main
-          fi
+
+          for i in 1 2 3; do
+            echo "--- Tur $i Başlıyor ---"
+            git pull --rebase origin main || true
+            python3 tools/yeni_veri_botu.py
+            
+            git add data/ state/
+            if git diff --staged --quiet; then
+              echo "Değişiklik yok, commit atlanıyor."
+            else
+              git commit -m "auto(data): yeni veri botu ile dosyalar sıkıştırıldı ve düzenlendi [skip ci]"
+              git push origin main
+            fi
+
+            if [ $i -lt 3 ]; then
+              echo "90 saniye bekleniyor..."
+              sleep 90
+            fi
+          done
