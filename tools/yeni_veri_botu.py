@@ -241,11 +241,6 @@ def process_spot(spot):
                 "ar": full_text
             }
 
-        # Orijinal metin alanlarını silme
-        new_spot.pop("note", None)
-        new_spot.pop("description", None)
-        new_spot.pop("notes", None)
-
         # Satır aralarından bilgi çıkarma 
         ex = extract_info_from_text(full_text) 
         
