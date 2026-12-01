@@ -5,6 +5,7 @@ TRAILO PRO - Yeni Bilgi Düzenleme Botu
 - Uzun metinlerden il, ilçe, imkanlar, zemin, ulaşım, kurallar vb. çıkarır. 
 - Düz metin içerisindeki (hastane, eczane, market, karakol vb.) yakın yerleri tespit edip facilities dizisine ekler.
 - Kritik noktalara navigasyon bağlantısı (lat, lng, navUrl) ve mesafe kutucuğu için veri ekler. 
+- Orijinal metinlere dokunmaz. 
 - Türkçe, İngilizce, Almanca, Rusça ve Arapça (tr, en, de, ru, ar) dil desteği sağlar. (nameJson, notes_5lang, ve detaylar).
 - Dosyaları sıkıştırarak (minified JSON) kaydeder. 
 - Türkiye'den (TR.json) başlar, hatalarda durmaz. 
@@ -248,7 +249,7 @@ def process_spot(spot):
         # Satır aralarından bilgi çıkarma 
         ex = extract_info_from_text(full_text) 
         
-        # Detaylı architecture verisi oluşturma 
+        # Orijinal yapıya dokunmadan detaylı architecture verisi oluşturma 
         details = new_spot.get("details", {}) 
         if not isinstance(details, dict): 
             details = {} 
@@ -311,4 +312,95 @@ def process_spot(spot):
             
         for kn in zengin.get("kritik_noktalar", []): 
             if isinstance(kn, dict): 
-                add_
+                add_nearby(kn, kn.get("tur", "MARKET")) 
+                
+        for cat, arr in zengin.get("cevre", {}).items(): 
+            if isinstance(arr, list): 
+                for item in arr: 
+                    if isinstance(item, dict): 
+                        add_nearby(item, cat) 
+                        
+        if nearby_list: 
+            new_spot["nearbyJson"] = json.dumps(nearby_list, separators=(',', ':'), ensure_ascii=False) 
+            new_spot["nearby"] = nearby_list 
+            
+        return new_spot 
+        
+    except Exception as e: 
+        # Hata vermeden orijinali dön 
+        print("Spot hatasi:", e) 
+        return spot 
+
+def process_file(filepath): 
+    if not filepath.exists(): 
+        return False 
+    print(f"İşleniyor: {filepath.name}") 
+    try: 
+        with open(filepath, "r", encoding="utf-8") as f: 
+            data = json.load(f) 
+            
+        is_list = isinstance(data, list) 
+        spots = data if is_list else (data.get("spots") or data.get("campsites") or []) 
+        
+        new_spots = [] 
+        for s in spots: 
+            if isinstance(s, dict): 
+                new_spots.append(process_spot(s)) 
+            else: 
+                new_spots.append(s) 
+                
+        out_data = new_spots if is_list else data 
+        if not is_list: 
+            out_data["spots"] = new_spots 
+            
+        # Sıkıştırma (minified) 
+        with open(filepath, "w", encoding="utf-8") as f: 
+            json.dump(out_data, f, ensure_ascii=False, separators=(',', ':')) 
+            
+        print(f"Başarılı: {filepath.name} (Sıkıştırıldı)") 
+        return True 
+    except Exception as e: 
+        print(f"Hata {filepath.name}: {e}") 
+        return False 
+
+def main(): 
+    countries = [] 
+    if not DATA_DIZIN.exists(): 
+        print("Data dizini bulunamadı!") 
+        return 
+        
+    for p in sorted(DATA_DIZIN.glob("*.json")): 
+        if p.name != "manifest.json": 
+            countries.append(p.name) 
+            
+    if not countries: 
+        return 
+        
+    if "TR.json" in countries: 
+        countries.remove("TR.json") 
+        countries.insert(0, "TR.json") 
+        
+    state = get_state() 
+    last = state.get("last_country", "") 
+    idx = 0 
+    
+    if last in countries: 
+        try: 
+            idx = (countries.index(last) + 1) % len(countries) 
+        except ValueError: 
+            idx = 0 
+            
+    target = countries[idx] 
+    success = process_file(DATA_DIZIN / target) 
+    
+    if success: 
+        state["last_country"] = target 
+        if target not in state.get("processed", []): 
+            state.setdefault("processed", []).append(target) 
+        save_state(state) 
+
+if __name__ == "__main__": 
+    try: 
+        main() 
+    except Exception as e: 
+        traceback.print_exc()
