@@ -2,7 +2,7 @@ name: Yeni Veri Düzenleme Botu
 
 on:
   schedule:
-    - cron: "*/ * * * *"
+    - cron: "*/ 3* * * *"
   workflow_dispatch:
 
 permissions:
