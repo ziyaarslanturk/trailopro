@@ -878,12 +878,13 @@
   "tamam": "2026-11-25T10:31:45.562Z"
  },
  "IT": {
-  "sonDeneme": "2026-11-25T19:58:29.388Z",
+  "sonDeneme": "2026-12-01T12:35:27.745Z",
   "kaynak": "overpass-area",
   "harita": "2026-11-26T01:52:01.448Z",
   "osm": 5817,
   "elenen": 5817,
-  "sayi": 5431
+  "sayi": 5431,
+  "hata": "overpass.private.coffee: The operation was aborted due to timeout"
  },
  "JE": {
   "kaynak": "osm-fr-pbf",
@@ -975,12 +976,13 @@
   "tamam": "2026-11-25T14:35:56.213Z"
  },
  "KR": {
-  "sonDeneme": "2026-11-25T20:16:11.538Z",
+  "sonDeneme": "2026-12-01T13:33:03.631Z",
   "kaynak": "overpass-area",
   "harita": "2026-11-26T07:49:47.254Z",
   "osm": 980,
   "elenen": 979,
-  "sayi": 923
+  "sayi": 923,
+  "hata": "overpass.private.coffee: The operation was aborted due to timeout"
  },
  "KW": {
   "kaynak": "osm-fr-pbf",
@@ -1419,7 +1421,9 @@
   "harita": "2026-11-25T19:07:24.151Z",
   "osm": 769,
   "elenen": 40,
-  "sayi": 729
+  "sayi": 729,
+  "hata": "overpass.private.coffee: The operation was aborted due to timeout",
+  "sonDeneme": "2026-12-01T12:20:04.322Z"
  },
  "PK": {
   "sonDeneme": "2026-11-25T20:33:06.353Z",
@@ -1435,7 +1439,9 @@
   "harita": "2026-11-25T20:36:20.030Z",
   "osm": 2109,
   "elenen": 2042,
-  "sayi": 1969
+  "sayi": 1969,
+  "hata": "overpass.private.coffee: The operation was aborted due to timeout",
+  "sonDeneme": "2026-12-01T12:27:34.792Z"
  },
  "PM": {
   "kaynak": "overpass-area",
@@ -1530,7 +1536,9 @@
   "harita": "2026-11-26T14:11:06.676Z",
   "osm": 20585,
   "elenen": 18500,
-  "sayi": 18559
+  "sayi": 18559,
+  "hata": "overpass.private.coffee: The operation was aborted due to timeout",
+  "sonDeneme": "2026-12-01T13:57:02.715Z"
  },
  "RW": {
   "kaynak": "geofabrik-pbf",
@@ -1793,7 +1801,9 @@
   "harita": "2026-11-26T20:55:37.720Z",
   "osm": 2462,
   "elenen": 565,
-  "sayi": 2104
+  "sayi": 2104,
+  "hata": "overpass.private.coffee: The operation was aborted due to timeout",
+  "sonDeneme": "2026-12-01T14:13:08.866Z"
  },
  "TT": {
   "kaynak": "osm-fr-pbf",
