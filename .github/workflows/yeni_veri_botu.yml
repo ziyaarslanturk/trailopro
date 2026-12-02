@@ -51,4 +51,5 @@ jobs:
               echo "90 saniye bekleniyor..."
               sleep 90
             fi
+            run: gh workflow run "Process Nearby POIs"
           done
