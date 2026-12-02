@@ -217,21 +217,21 @@ class POIHandler(osmium.SimpleHandler):
 
 
 def process_country(country_code, file_path):
-    print(f'[{country_code}] İşleniyor...')
+    print(f'[{country_code}] İşleniyor...', flush=True)
     with open(file_path, 'r', encoding='utf-8') as f:
         records = json.load(f)
 
     pbf_url = GEOFABRIK_URLS.get(country_code)
     if not pbf_url:
-        print(f'[{country_code}] PBF linki yok, atlanıyor.')
+        print(f'[{country_code}] PBF linki yok, atlanıyor.', flush=True)
         return None
 
     pbf_file = f'{country_code}.osm.pbf'
     if not os.path.exists(pbf_file):
-        print(f'[{country_code}] PBF indiriliyor...')
+        print(f'[{country_code}] PBF indiriliyor...', flush=True)
         urllib.request.urlretrieve(pbf_url, pbf_file)
 
-    print(f'[{country_code}] PBF ayrıştırılıyor...')
+    print(f'[{country_code}] PBF ayrıştırılıyor...', flush=True)
     handler = POIHandler()
     handler.apply_file(pbf_file)
     pois = handler.pois
@@ -311,9 +311,12 @@ def main():
                 }
                 with open(ILERLEME_FILE, 'w', encoding='utf-8') as f:
                     json.dump(ilerleme, f, ensure_ascii=False, indent=2)
-                print(f'{country_code} başarıyla işlendi.')
-        else:
-            print(f'{country_code} zaten işlenmiş.')
+                print(
+                    f'{country_code} başarıyla işlendi. Bir sonraki çalıştırma'
+                    ' için duruluyor.',
+                    flush=True,
+                )
+                break  # Sadece 1 ülke işleyip çıkar
 
 
 if __name__ == '__main__':
