@@ -1,0 +1,57 @@
+name: Ulke dosyalarini yedekle ve kucult
+
+on:
+  workflow_dispatch:
+    inputs:
+      diller:
+        description: "Aciklamayi 5 dilde tek kopya sakla (kullanici kendi dilini gorur)"
+        type: boolean
+        default: false
+      nearby_sil:
+        description: "Sahte 'Market' yakin nokta satirlarini sil"
+        type: boolean
+        default: false
+      dry_run:
+        description: "Sadece rapor ver, hicbir dosyayi degistirme / commit etme"
+        type: boolean
+        default: true
+
+# Zenginlestirme is akisiyla ayni anda calismasin (ayni dosyalari yazarlar)
+concurrency:
+  group: ulke-dosyalari
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  temizle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Yedekle ve temizle
+        run: |
+          ARGS=""
+          if [ "${{ inputs.diller }}" = "true" ]; then ARGS="$ARGS --diller"; fi
+          if [ "${{ inputs.nearby_sil }}" = "true" ]; then ARGS="$ARGS --nearby-sil"; fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="$ARGS --dry-run"; fi
+          python3 tools/temizle_tum_ulkeler.py --data data --yedek yedek $ARGS
+
+      - name: Commit ve push
+        if: ${{ inputs.dry_run == false }}
+        run: |
+          git config user.name "temizlik-bot"
+          git config user.email "temizlik-bot@users.noreply.github.com"
+          git add yedek data
+          if git diff --cached --quiet; then
+            echo "Degisiklik yok"
+          else
+            git commit -m "Ulke dosyalari yedeklendi (yedek/) ve kucultuldu"
+            git push
+          fi
