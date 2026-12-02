@@ -94,7 +94,7 @@ def check(orig, new, tek_dil):
         na, nb = a.get("notes") or {}, b.get("notes") or {}
         if not isinstance(na, dict):
             continue
-        old_tr = na.get("description") or (na.get("description_i18n") or {}).get("tr") or na.get("tr") or ""
+        old_tr = (na.get("description_i18n") or {}).get("tr") or na.get("tr") or na.get("description") or ""
         if (nb.get("tr") or "") != old_tr:
             return f"kayit {i} ({a.get('id')}) Turkce aciklama degisti"
         if not tek_dil:
