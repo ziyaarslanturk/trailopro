@@ -26,5 +26,5 @@ jobs:
       - name: Commit changes
         uses: stefanzweifel/git-auto-commit-action@v5
         with:
-          commit_message: "TR nearby alanı eklendi (type,name,lat,lng,km)"
+          commit_message: "Nearby alanı eklendi (type,name,lat,lng,km)"
           file_pattern: "data/*.json"
