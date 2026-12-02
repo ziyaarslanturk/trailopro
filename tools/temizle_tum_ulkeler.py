@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""
+Trailo PRO - tum ulke dosyalarini tek seferde yedekleyip kucultur.
+
+Akis:
+  1) data/XX.json dosyalarinin her biri once yedek/ klasorune .json.gz olarak yedeklenir
+     (gzip: GitHub'in 100 MB dosya siniri yuzunden buyuk ulke dosyalari ham halde yedeklenemez).
+     Yedek zaten varsa ELLE DEGISTIRILMEZ (ilk, orijinal yedek korunur).
+  2) Dosya temizlenir: uygulamanin hic okumadigi alanlar silinir.
+  3) Dogrulama: kayit sayisi, id'ler, koordinatlar, ad, ucret, web, telefon, kategori, not AYNI mi?
+     Farkliysa dosya DEGISTIRILMEZ, hata listesine yazilir.
+  4) Gecici dosyaya yazilip atomik olarak yerine konur (yarim dosya kalmaz).
+
+Kullanim:
+  python3 tools/temizle_tum_ulkeler.py                      # varsayilan: guvenli (hic gorunur degisiklik yok)
+  python3 tools/temizle_tum_ulkeler.py --diller             # aciklama 5 dilde tek kopya (kullanici kendi dilini gorur)
+  python3 tools/temizle_tum_ulkeler.py --nearby-sil         # sahte "Market" yakin nokta satirlarini da sil
+  python3 tools/temizle_tum_ulkeler.py --dry-run            # hicbir sey yazmaz, sadece rapor verir
+  python3 tools/temizle_tum_ulkeler.py --data data --yedek yedek
+"""
+import argparse, gzip, json, os, shutil, sys, tempfile, time
+
+KEEP_CHECK = ("id", "country_code", "latitude", "longitude", "name_local", "fee", "website", "phone",
+              "category_ids", "campType", "altitude", "province", "district")
+
+
+def clean(r, diller=False, nearby_sil=False):
+    r.pop("notes_5lang", None)                       # 5 kopya ayni Turkce metin; uygulama okumaz
+    n = r.get("notes")
+    if isinstance(n, dict):
+        d18 = n.pop("description_i18n", None)
+        n.pop("note_i18n", None)                     # note ile ayni
+        if diller and isinstance(d18, dict):
+            n.pop("description", None)
+            for k in ("tr", "en", "de", "ru", "ar"):
+                if d18.get(k):
+                    n[k] = d18[k]
+    nm = r.get("name")
+    if isinstance(nm, dict) and not any(nm.values()):
+        r.pop("name")                                # bos ad nesnesi
+    nj = r.get("nameJson")
+    if isinstance(nj, dict):
+        vals = {v for v in nj.values() if v}
+        if len(vals) == 1 and r.get("name_local") in vals:
+            r.pop("nameJson")                        # tum diller ayni ad
+    det = r.get("details")
+    if isinstance(det, dict):
+        fac = det.get("nearbyFacilities") or []
+        if nearby_sil or not fac:
+            r.pop("details")
+        else:
+            r["details"] = {"nearbyFacilities": [{"tr": f.get("tr")} for f in fac if isinstance(f, dict) and f.get("tr")]}
+    for k in [k for k, v in r.items() if v is None or v == "" or v == []]:
+        r.pop(k)
+    return r
+
+
+def records(data):
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict) and isinstance(data.get("spots"), list):
+        return data["spots"]
+    return None
+
+
+def is_country_file(recs):
+    return bool(recs) and isinstance(recs[0], dict) and "latitude" in recs[0] and "longitude" in recs[0]
+
+
+def check(orig, new, diller):
+    """Uygulamanin okudugu alanlar ayni mi? Hata varsa aciklama dondurur, yoksa None."""
+    if len(orig) != len(new):
+        return f"kayit sayisi farkli ({len(orig)} -> {len(new)})"
+    for i, (a, b) in enumerate(zip(orig, new)):
+        for k in KEEP_CHECK:
+            if a.get(k) in (None, "", []) and b.get(k) in (None, "", []):
+                continue
+            if a.get(k) != b.get(k):
+                return f"kayit {i} ({a.get('id')}) alan '{k}' degisti"
+        na, nb = a.get("notes") or {}, b.get("notes") or {}
+        if isinstance(na, dict):
+            if na.get("note") != nb.get("note") and (na.get("note") or nb.get("note")):
+                return f"kayit {i} notes.note degisti"
+            if not diller and na.get("description") != nb.get("description"):
+                return f"kayit {i} notes.description degisti"
+            if diller and (na.get("description_i18n") or {}).get("tr") != nb.get("tr"):
+                return f"kayit {i} 5 dilli aciklama (tr) uyusmuyor"
+    return None
+
+
+def human(n):
+    for u in ("B", "KB", "MB", "GB"):
+        if n < 1024 or u == "GB":
+            return f"{n:.1f} {u}" if u != "B" else f"{n} B"
+        n /= 1024
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data", default="data")
+    ap.add_argument("--yedek", default="yedek")
+    ap.add_argument("--diller", action="store_true")
+    ap.add_argument("--nearby-sil", action="store_true")
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args()
+
+    if not os.path.isdir(a.data):
+        sys.exit(f"HATA: '{a.data}' klasoru yok")
+    files = sorted(f for f in os.listdir(a.data) if f.lower().endswith(".json"))
+    if not a.dry_run:
+        os.makedirs(a.yedek, exist_ok=True)
+
+    tot_before = tot_after = 0
+    done, skipped, failed = [], [], []
+    t0 = time.time()
+    for fn in files:
+        src = os.path.join(a.data, fn)
+        size = os.path.getsize(src)
+        try:
+            with open(src, encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception as e:
+            failed.append((fn, f"JSON okunamadi: {e}")); continue
+        recs = records(data)
+        if not is_country_file(recs):
+            skipped.append((fn, "ulke kamp dosyasi degil, dokunulmadi")); continue
+
+        # 1) YEDEK (varsa ezme)
+        bak = os.path.join(a.yedek, fn + ".gz")
+        if not a.dry_run and not os.path.exists(bak):
+            tmp = bak + ".tmp"
+            with open(src, "rb") as fi, gzip.open(tmp, "wb", compresslevel=9) as fo:
+                shutil.copyfileobj(fi, fo)
+            os.replace(tmp, bak)
+
+        # 2) TEMIZLE (kopya uzerinde; orijinal liste dogrulama icin korunur)
+        orig_view = [{k: r.get(k) for k in list(KEEP_CHECK) + ["notes"]} for r in recs]
+        import copy
+        for v in orig_view:                          # notes'u derin kopyala (clean notes'u degistirir)
+            v["notes"] = copy.deepcopy(v["notes"])
+        new_recs = [clean(r, a.diller, a.nearby_sil) for r in recs]
+
+        # 3) DOGRULA
+        err = check(orig_view, new_recs, a.diller)
+        if err:
+            failed.append((fn, "dogrulama basarisiz, dosya degistirilmedi: " + err)); continue
+
+        out = new_recs if isinstance(data, list) else {**data, "spots": new_recs}
+        text = json.dumps(out, ensure_ascii=False, separators=(",", ":"))
+        after = len(text.encode("utf-8"))
+        tot_before += size; tot_after += after
+        if not a.dry_run:
+            fd, tmp = tempfile.mkstemp(dir=a.data, suffix=".tmp")
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(text)
+            os.replace(tmp, src)                     # atomik
+        done.append((fn, size, after))
+        print(f"{fn:14s} {human(size):>10s} -> {human(after):>10s}  (%{100*(size-after)/max(size,1):.0f})", flush=True)
+        del data, recs, new_recs, out, text
+
+    print("\n==== OZET ====")
+    print(f"Temizlenen: {len(done)} dosya | Atlanan: {len(skipped)} | Hatali: {len(failed)}  ({time.time()-t0:.0f} sn)")
+    if tot_before:
+        print(f"Toplam: {human(tot_before)} -> {human(tot_after)}  (%{100*(tot_before-tot_after)/tot_before:.0f} kuculdu)")
+    for fn, why in skipped: print("  ATLANDI:", fn, "-", why)
+    for fn, why in failed: print("  HATA   :", fn, "-", why)
+    if a.dry_run: print("(dry-run: hicbir dosya yazilmadi)")
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()
