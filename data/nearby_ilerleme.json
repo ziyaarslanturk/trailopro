@@ -15,5 +15,22 @@
       "POLICE": 1616
     },
     "date": "2026-11-28T10:58:27.191069"
+  },
+  "AD": {
+    "total": 41,
+    "empty": 0,
+    "filled": 41,
+    "types_added": {
+      "FUEL": 36,
+      "MARKET": 41,
+      "WATER": 41,
+      "POLICE": 41,
+      "CENTER": 41,
+      "PHARMACY": 41,
+      "TOILET": 41,
+      "HOSPITAL": 41,
+      "CLINIC": 27
+    },
+    "date": "2026-12-02T19:44:27.143931"
   }
 }
