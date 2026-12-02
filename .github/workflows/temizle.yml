@@ -3,8 +3,8 @@ name: Ulke dosyalarini yedekle ve kucult
 on:
   workflow_dispatch:
     inputs:
-      diller:
-        description: "Aciklamayi 5 dilde tek kopya sakla (kullanici kendi dilini gorur)"
+      tek_dil:
+        description: "Aciklamayi yalniz Turkce sakla (varsayilan: 5 dil, kullanici kendi dilini gorur)"
         type: boolean
         default: false
       nearby_sil:
@@ -38,7 +38,7 @@ jobs:
       - name: Yedekle ve temizle
         run: |
           ARGS=""
-          if [ "${{ inputs.diller }}" = "true" ]; then ARGS="$ARGS --diller"; fi
+          if [ "${{ inputs.tek_dil }}" = "true" ]; then ARGS="$ARGS --tek-dil"; fi
           if [ "${{ inputs.nearby_sil }}" = "true" ]; then ARGS="$ARGS --nearby-sil"; fi
           if [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="$ARGS --dry-run"; fi
           python3 tools/temizle_tum_ulkeler.py --data data --yedek yedek $ARGS
