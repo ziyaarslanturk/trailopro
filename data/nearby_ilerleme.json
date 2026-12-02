@@ -32,5 +32,22 @@
       "CLINIC": 27
     },
     "date": "2026-12-02T19:44:27.143931"
+  },
+  "AE": {
+    "total": 111,
+    "empty": 0,
+    "filled": 111,
+    "types_added": {
+      "MARKET": 90,
+      "PHARMACY": 70,
+      "HOSPITAL": 98,
+      "WATER": 63,
+      "CLINIC": 63,
+      "FUEL": 83,
+      "POLICE": 99,
+      "TOILET": 80,
+      "CENTER": 88
+    },
+    "date": "2026-12-02T19:52:55.963953"
   }
 }
