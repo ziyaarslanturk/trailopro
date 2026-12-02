@@ -1,5 +1,5 @@
 {
-  "last_country": "MV.json",
+  "last_country": "MW.json",
   "processed": [
     "TR.json",
     "AD.json",
@@ -153,6 +153,7 @@
     "MS.json",
     "MT.json",
     "MU.json",
-    "MV.json"
+    "MV.json",
+    "MW.json"
   ]
 }
