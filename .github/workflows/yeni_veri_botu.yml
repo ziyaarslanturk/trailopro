@@ -1,8 +1,6 @@
 name: Yeni Veri Düzenleme Botu
 
 on:
-  schedule:
-    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -51,5 +49,12 @@ jobs:
               echo "90 saniye bekleniyor..."
               sleep 90
             fi
-            run: gh workflow run "Process Nearby POIs"
           done
+
+      - name: İş Akışını Yeniden Başlat
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sleep 5
+          gh workflow run "${{ github.workflow }}" --ref main
