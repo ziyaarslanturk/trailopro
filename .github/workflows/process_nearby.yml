@@ -5,6 +5,10 @@ on:
     paths:
       - 'scripts/process_nearby.py'
 
+permissions:
+  contents: write
+  actions: write
+
 jobs:
   process-data:
     runs-on: ubuntu-latest
@@ -21,10 +25,17 @@ jobs:
         run: pip install osmium scipy
 
       - name: Run script
-        run: python scripts/process_nearby.py
+        run: python -u scripts/process_nearby.py
 
       - name: Commit changes
+        id: commit
         uses: stefanzweifel/git-auto-commit-action@v5
         with:
           commit_message: "Nearby alanı eklendi (type,name,lat,lng,km)"
           file_pattern: "data/*.json"
+
+      - name: Trigger next country
+        if: steps.commit.outputs.changes_detected == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run "Process Nearby POIs"
