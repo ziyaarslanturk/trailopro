@@ -1800,8 +1800,8 @@
   "osm": 2462,
   "elenen": 565,
   "sayi": 2104,
-  "hata": "overpass.private.coffee: The operation was aborted due to timeout",
-  "sonDeneme": "2026-12-03T09:28:19.105Z"
+  "hata": "overpass.private.coffee: Unexpected token '<', \"<?xml vers\"... is not valid JSON",
+  "sonDeneme": "2026-12-03T16:53:24.844Z"
  },
  "TT": {
   "kaynak": "osm-fr-pbf",
@@ -1842,7 +1842,7 @@
   "elenen": 507,
   "sayi": 3305,
   "hata": "overpass.private.coffee: Unexpected token '<', \"<?xml vers\"... is not valid JSON",
-  "sonDeneme": "2026-12-03T09:36:00.822Z"
+  "sonDeneme": "2026-12-03T17:03:42.910Z"
  },
  "UG": {
   "kaynak": "osm-fr-pbf",
