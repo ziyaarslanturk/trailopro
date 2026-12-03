@@ -111,5 +111,22 @@
       "HOSPITAL": 1845
     },
     "date": "2026-12-03T05:13:10.485173"
+  },
+  "AT": {
+    "total": 915,
+    "empty": 0,
+    "filled": 915,
+    "types_added": {
+      "FUEL": 787,
+      "MARKET": 869,
+      "PHARMACY": 715,
+      "CLINIC": 848,
+      "POLICE": 915,
+      "WATER": 905,
+      "TOILET": 908,
+      "CENTER": 889,
+      "HOSPITAL": 284
+    },
+    "date": "2026-12-03T05:39:24.895443"
   }
 }
