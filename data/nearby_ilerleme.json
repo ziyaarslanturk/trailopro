@@ -60,5 +60,22 @@
       "CENTER": 2
     },
     "date": "2026-12-03T04:54:02.351762"
+  },
+  "AL": {
+    "total": 281,
+    "empty": 0,
+    "filled": 281,
+    "types_added": {
+      "WATER": 253,
+      "TOILET": 226,
+      "MARKET": 238,
+      "FUEL": 181,
+      "PHARMACY": 146,
+      "CLINIC": 110,
+      "HOSPITAL": 214,
+      "CENTER": 248,
+      "POLICE": 193
+    },
+    "date": "2026-12-03T04:57:27.120894"
   }
 }
