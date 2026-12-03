@@ -162,5 +162,22 @@
       "CENTER": 375
     },
     "date": "2026-12-03T14:01:36.614451"
+  },
+  "BA": {
+    "total": 216,
+    "empty": 0,
+    "filled": 216,
+    "types_added": {
+      "CLINIC": 87,
+      "MARKET": 173,
+      "WATER": 208,
+      "TOILET": 143,
+      "PHARMACY": 111,
+      "POLICE": 177,
+      "CENTER": 210,
+      "FUEL": 126,
+      "HOSPITAL": 112
+    },
+    "date": "2026-12-03T14:07:19.510762"
   }
 }
