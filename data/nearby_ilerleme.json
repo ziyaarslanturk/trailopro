@@ -94,5 +94,22 @@
       "CLINIC": 22
     },
     "date": "2026-12-03T05:00:47.645456"
+  },
+  "AR": {
+    "total": 2487,
+    "empty": 84,
+    "filled": 2403,
+    "types_added": {
+      "TOILET": 1520,
+      "CLINIC": 1299,
+      "MARKET": 1817,
+      "FUEL": 1532,
+      "CENTER": 1543,
+      "PHARMACY": 1386,
+      "POLICE": 2276,
+      "WATER": 742,
+      "HOSPITAL": 1845
+    },
+    "date": "2026-12-03T05:13:10.485173"
   }
 }
