@@ -213,5 +213,22 @@
       "HOSPITAL": 256
     },
     "date": "2026-12-03T14:37:14.156936"
+  },
+  "BG": {
+    "total": 308,
+    "empty": 1,
+    "filled": 307,
+    "types_added": {
+      "MARKET": 243,
+      "FUEL": 192,
+      "CENTER": 296,
+      "CLINIC": 87,
+      "POLICE": 263,
+      "WATER": 299,
+      "TOILET": 220,
+      "HOSPITAL": 224,
+      "PHARMACY": 160
+    },
+    "date": "2026-12-03T14:42:33.462937"
   }
 }
