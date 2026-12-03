@@ -1801,7 +1801,7 @@
   "elenen": 565,
   "sayi": 2104,
   "hata": "overpass.private.coffee: Unexpected token '<', \"<?xml vers\"... is not valid JSON",
-  "sonDeneme": "2026-12-03T16:53:24.844Z"
+  "sonDeneme": "2026-12-03T23:10:57.886Z"
  },
  "TT": {
   "kaynak": "osm-fr-pbf",
@@ -1842,7 +1842,7 @@
   "elenen": 507,
   "sayi": 3305,
   "hata": "overpass.private.coffee: Unexpected token '<', \"<?xml vers\"... is not valid JSON",
-  "sonDeneme": "2026-12-03T17:03:42.910Z"
+  "sonDeneme": "2026-12-03T23:20:42.707Z"
  },
  "UG": {
   "kaynak": "osm-fr-pbf",
