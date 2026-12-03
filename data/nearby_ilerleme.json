@@ -145,5 +145,22 @@
       "POLICE": 5581
     },
     "date": "2026-12-03T05:55:27.495026"
+  },
+  "AZ": {
+    "total": 409,
+    "empty": 1,
+    "filled": 408,
+    "types_added": {
+      "HOSPITAL": 399,
+      "MARKET": 280,
+      "PHARMACY": 136,
+      "CLINIC": 69,
+      "FUEL": 124,
+      "POLICE": 394,
+      "WATER": 253,
+      "TOILET": 51,
+      "CENTER": 375
+    },
+    "date": "2026-12-03T14:01:36.614451"
   }
 }
