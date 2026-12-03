@@ -128,5 +128,22 @@
       "HOSPITAL": 284
     },
     "date": "2026-12-03T05:39:24.895443"
+  },
+  "AU": {
+    "total": 9558,
+    "empty": 887,
+    "filled": 8671,
+    "types_added": {
+      "TOILET": 7581,
+      "PHARMACY": 2730,
+      "WATER": 3628,
+      "CENTER": 6358,
+      "CLINIC": 1884,
+      "FUEL": 4153,
+      "MARKET": 3928,
+      "HOSPITAL": 1412,
+      "POLICE": 5581
+    },
+    "date": "2026-12-03T05:55:27.495026"
   }
 }
