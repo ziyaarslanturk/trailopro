@@ -1535,8 +1535,8 @@
   "osm": 20585,
   "elenen": 18500,
   "sayi": 18559,
-  "hata": "overpass.private.coffee: The operation was aborted due to timeout",
-  "sonDeneme": "2026-12-03T09:14:01.942Z"
+  "hata": "overpass.private.coffee: Unexpected token '<', \"<?xml vers\"... is not valid JSON",
+  "sonDeneme": "2026-12-03T16:03:02.240Z"
  },
  "RW": {
   "kaynak": "geofabrik-pbf",
