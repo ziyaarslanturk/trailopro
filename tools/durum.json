@@ -1536,7 +1536,7 @@
   "elenen": 18500,
   "sayi": 18559,
   "hata": "overpass.private.coffee: The operation was aborted due to timeout",
-  "sonDeneme": "2026-12-02T03:43:07.608Z"
+  "sonDeneme": "2026-12-03T09:14:01.942Z"
  },
  "RW": {
   "kaynak": "geofabrik-pbf",
@@ -1801,7 +1801,7 @@
   "elenen": 565,
   "sayi": 2104,
   "hata": "overpass.private.coffee: The operation was aborted due to timeout",
-  "sonDeneme": "2026-12-02T03:49:32.303Z"
+  "sonDeneme": "2026-12-03T09:28:19.105Z"
  },
  "TT": {
   "kaynak": "osm-fr-pbf",
@@ -1841,8 +1841,8 @@
   "osm": 3812,
   "elenen": 507,
   "sayi": 3305,
-  "hata": "overpass.private.coffee: The operation was aborted due to timeout",
-  "sonDeneme": "2026-12-02T04:03:25.088Z"
+  "hata": "overpass.private.coffee: Unexpected token '<', \"<?xml vers\"... is not valid JSON",
+  "sonDeneme": "2026-12-03T09:36:00.822Z"
  },
  "UG": {
   "kaynak": "osm-fr-pbf",
@@ -1953,8 +1953,8 @@
   "osm": 2,
   "elenen": 0,
   "sayi": 2,
-  "hata": "overpass.private.coffee: The operation was aborted due to timeout",
-  "sonDeneme": "2026-12-02T04:11:18.779Z"
+  "sonDeneme": "2026-12-02T04:11:18.779Z",
+  "tamam": "2026-12-03T09:36:50.808Z"
  },
  "VN": {
   "kaynak": "geofabrik-pbf",
