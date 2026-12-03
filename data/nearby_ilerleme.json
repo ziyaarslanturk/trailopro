@@ -179,5 +179,22 @@
       "HOSPITAL": 112
     },
     "date": "2026-12-03T14:07:19.510762"
+  },
+  "BD": {
+    "total": 79,
+    "empty": 1,
+    "filled": 78,
+    "types_added": {
+      "PHARMACY": 48,
+      "POLICE": 74,
+      "HOSPITAL": 78,
+      "CENTER": 78,
+      "TOILET": 36,
+      "FUEL": 41,
+      "WATER": 29,
+      "MARKET": 58,
+      "CLINIC": 59
+    },
+    "date": "2026-12-03T14:19:06.401859"
   }
 }
