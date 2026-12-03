@@ -196,5 +196,22 @@
       "CLINIC": 59
     },
     "date": "2026-12-03T14:19:06.401859"
+  },
+  "BE": {
+    "total": 751,
+    "empty": 0,
+    "filled": 751,
+    "types_added": {
+      "MARKET": 736,
+      "TOILET": 710,
+      "WATER": 738,
+      "PHARMACY": 723,
+      "CLINIC": 636,
+      "CENTER": 750,
+      "POLICE": 751,
+      "FUEL": 726,
+      "HOSPITAL": 256
+    },
+    "date": "2026-12-03T14:37:14.156936"
   }
 }
