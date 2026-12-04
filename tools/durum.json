@@ -1536,7 +1536,7 @@
   "elenen": 18500,
   "sayi": 18559,
   "hata": "overpass.private.coffee: Unexpected token '<', \"<?xml vers\"... is not valid JSON",
-  "sonDeneme": "2026-12-03T21:52:03.405Z"
+  "sonDeneme": "2026-12-04T10:40:51.641Z"
  },
  "RW": {
   "kaynak": "geofabrik-pbf",
@@ -1800,8 +1800,8 @@
   "osm": 2462,
   "elenen": 565,
   "sayi": 2104,
-  "hata": "overpass.private.coffee: Unexpected token '<', \"<?xml vers\"... is not valid JSON",
-  "sonDeneme": "2026-12-03T23:10:57.886Z"
+  "sonDeneme": "2026-12-03T23:10:57.886Z",
+  "tamam": "2026-12-04T10:48:34.838Z"
  },
  "TT": {
   "kaynak": "osm-fr-pbf",
