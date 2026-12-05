@@ -61,6 +61,14 @@ reset(); c, u = make([R(200, {"elements": []})]); c.deadline = time.time() - 1
 try: c.query("q"); check(False, "x")
 except OverpassError as e: check("süre" in str(e) and not u, "süre dolmuşsa istek atılmaz")
 
+# hepsi yasaklıysa boşuna bekleme: OverpassDown
+reset()
+for u in config.ENDPOINTS: overpass._ban_for(u, 600)
+c, u = make([R(200, {"elements": []})])
+try: c.query("q"); check(False, "x")
+except overpass.OverpassDown: check(not u, "tüm sunucular yasaklıysa istek atmadan OverpassDown (bekleme yok)")
+reset()
+
 # bbox bölme
 reset()
 calls = []
@@ -80,7 +88,8 @@ mk = lambda: [{"id": f"n{i}", "latitude": 1.0, "longitude": 2.0, "nearbyJson": "
 config.MAX_FILE_MB = 2.2
 p = d + "/AA.json"
 size, mode = compact.write_country(p, mk(), notes_mode="both", log=lambda *a: None)
-check(mode == "i18n_only" and os.path.getsize(p) <= 2.2 * 1048576 and not os.path.exists(p + ".gz"), f"sınır aşılınca notlar otomatik küçültülür (mod={mode})")
+back = json.load(open(p))
+check(os.path.getsize(p) <= 2.2 * 1048576 and not os.path.exists(p + ".gz") and "notes_5lang" not in back[0] and "nearbyJson" not in back[0], "sınır altında: .json yazılır, kopya alanlar silinir")
 config.MAX_FILE_MB = 0.3
 p = d + "/BB.json"; open(p, "w").write("ESKI")
 compact.write_country(p, mk(), notes_mode="both", log=lambda *a: None)

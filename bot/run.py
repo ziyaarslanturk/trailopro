@@ -6,6 +6,7 @@ import json
 import math
 import os
 import subprocess
+import signal
 import threading
 import time
 import traceback
@@ -16,7 +17,7 @@ from .compact import write_country
 from .geo import valid_coord, deg_margin
 from .naming import apply_name, final_names, is_generic
 from .osmdata import local_ql, parse, wide_ql
-from .overpass import Overpass, OverpassError, fetch
+from .overpass import Overpass, OverpassDown, OverpassError, fetch
 
 REPO = os.path.abspath(os.getenv("REPO_DIR", "."))
 DATA = os.path.join(REPO, os.getenv("DATA_SUBDIR", "data"))
@@ -95,6 +96,19 @@ def needs_work(rec, deferred):
     return age >= config.REFRESH_DAYS
 
 
+def set_facility_dist(rec, nb):
+    """Uygulamanın okuduğu facility_dist alanı: en yakın WC ve içme suyu (metre). Metin ayrıştırmasından güvenilirdir."""
+    fd = {}
+    for cat, key in (("TOILET", "wc"), ("WATER", "drinkingWater")):
+        km = [i["km"] for i in nb if i["type"] == cat]
+        if km and 0 < min(km) * 1000 <= 50000:
+            fd[key] = max(1, int(round(min(km) * 1000)))
+    if fd:
+        rec["facility_dist"] = fd
+    else:
+        rec.pop("facility_dist", None)
+
+
 def fix_record(rec, pois, side, cc):
     lat, lon = rec.get("latitude"), rec.get("longitude")
     dq = {"v": config.VERSION, "d": TODAY, "src": "OSM"}
@@ -107,14 +121,9 @@ def fix_record(rec, pois, side, cc):
     nb = nb_mod.build_nearby(b)
     rec["nearby"] = nb
     notes.update_notes(rec, nb)
-    notes.update_facilities(rec, nb)
+    set_facility_dist(rec, nb)
     for i in nb:
         i.pop("_n", None)
-    z = rec.get("zengin")
-    if isinstance(z, dict) and isinstance(z.get("konum"), dict):
-        s = next((i for i in nb if i["type"] == "SETTLEMENT"), None)
-        if s:
-            z["konum"]["koy"] = s["name"]
     if rid in side["names"]:
         dq["n"] = "gen"
     elif _cur_generic(rec):
@@ -173,6 +182,8 @@ def tile_task(wk, recs, wide_cache, wlocks, wide_recs):
                 wide_cache[wk] = parse(fetch(get_client(), wide_ql, bbox_of(wide_recs[wk], config.WIDE_MARGIN_DEG)))
         local = parse(fetch(get_client(), local_ql, bbox_of(recs, config.LOCAL_MARGIN_DEG)))
         return ("ok", local + wide_cache[wk])
+    except OverpassDown as e:
+        return ("net", str(e))
     except OverpassError as e:
         return ("err", str(e))
     except Exception as e:                       # ağ dışı beklenmeyen hata da kaydı bozmasın
@@ -206,69 +217,101 @@ def process_country(cc, deadline, stats):
         wide_groups.setdefault(wk, {}).setdefault(lk, []).append(r)
         wide_recs.setdefault(wk, []).append(r)
     tiles = [(wk, lk, recs) for wk in sorted(wide_groups) for lk, recs in sorted(wide_groups[wk].items())]
+    total = len(tiles)
     left = collections.Counter(wk for wk, _, _ in tiles)
     wide_cache, wlocks = {}, {wk: threading.Lock() for wk in wide_groups}
+    prog = {"done": 0, "ckpt": time.time(), "log": time.time()}
+    sidecar = os.path.join(STATE, f"{cc}.json")
 
-    partial, consecutive_fail = False, 0
-    ex = ThreadPoolExecutor(max_workers=max(1, config.WORKERS))
+    def checkpoint():
+        """Belirli aralıkla diske yaz + commit/push: iş iptal olsa/çökse de ilerleme kaybolmaz."""
+        if time.time() - prog["ckpt"] < config.CKPT_MIN * 60:
+            return
+        prog["ckpt"] = time.time()
+        try:
+            write_country(path, data, log=log)
+            jsave(sidecar, side)
+            write_status({"done": {}}, f"{cc} {prog['done']}/{total} karo", stats)
+            commit_push(f"bot: {cc} ara kayıt ({prog['done']}/{total} karo)")
+        except Exception:
+            log("  ! ara kayıt hatası:\n" + traceback.format_exc(limit=3))
+
+    def run_tiles(tile_list):
+        """-> (ağ hatası alan karolar, süre doldu mu)"""
+        net_failed, partial, consecutive_fail = [], False, 0
+        ex = ThreadPoolExecutor(max_workers=max(1, config.WORKERS))
+        try:
+            it, pending = iter(tile_list), collections.deque()
+
+            def fill():
+                while len(pending) < config.WORKERS * 2:
+                    t = next(it, None)
+                    if t is None:
+                        return
+                    pending.append((t, ex.submit(tile_task, t[0], t[2], wide_cache, wlocks, wide_recs)))
+
+            fill()
+            while pending:
+                tile, fut = pending.popleft()
+                wk, lk, recs = tile
+                status, payload = fut.result()
+                fill()                           # sıradaki istekler, biz işlerken zaten ağda
+                left[wk] -= 1
+                if left[wk] <= 0:
+                    wide_cache.pop(wk, None)
+                if status == "skip":
+                    partial = True
+                    continue
+                key = f"{lk[0]}_{lk[1]}"
+                if status == "net":
+                    stats["net_fail"] = stats.get("net_fail", 0) + 1
+                    net_failed.append(tile)
+                    continue
+                if status == "err":
+                    stats["tile_fail"] += 1
+                    consecutive_fail += 1
+                    n = side["fails"][key] = side["fails"].get(key, 0) + 1
+                    log(f"  ! karo {key} başarısız ({n}): {payload}")
+                    if n >= 3:
+                        side["deferred"] += [r["id"] for r in recs if "id" in r]
+                    continue
+                consecutive_fail = 0
+                for r in recs:
+                    try:
+                        fix_record(r, payload, side, cc)
+                        stats["records"] += 1
+                    except Exception:
+                        stats["rec_fail"] += 1
+                        log(f"  ! kayıt {r.get('id')} hata:\n" + traceback.format_exc(limit=3))
+                prog["done"] += 1
+                if time.time() - prog["log"] > 120:
+                    prog["log"] = time.time()
+                    log(f"  ilerleme: {prog['done']}/{total} karo, {stats['records']} kayıt, ağ hatası {len(net_failed)}, hata {stats['tile_fail']}")
+                checkpoint()
+        except KeyboardInterrupt:                # GitHub iptali: bekleyen istekleri durdur, finally yazsın
+            DEADLINE[0] = 1.0
+            raise
+        finally:
+            ex.shutdown(wait=False, cancel_futures=True)
+        return net_failed, partial
+
+    partial = False
     try:
-        it, pending = iter(tiles), collections.deque()
-
-        def fill():
-            while len(pending) < config.WORKERS * 2:
-                t = next(it, None)
-                if t is None:
-                    return
-                pending.append((t, ex.submit(tile_task, t[0], t[2], wide_cache, wlocks, wide_recs)))
-
-        fill()
-        done_tiles = 0
-        total_tiles = len(tiles)
-        last_hb = time.monotonic()
-        while pending:
-            (wk, lk, recs), fut = pending.popleft()
-            key = f"{lk[0]}_{lk[1]}"
-            while True:
-                try:
-                    status, payload = fut.result(timeout=30)
-                    break
-                except TimeoutError:
-                    now = time.monotonic()
-                    if now - last_hb >= 30:
-                        log(f"  .. bekleniyor: karo {key} ({done_tiles}/{total_tiles} bitti)")
-                        last_hb = now
-            fill()                               # sıradaki istekler, biz işlerken zaten ağda
-            left[wk] -= 1
-            if left[wk] <= 0:
-                wide_cache.pop(wk, None)
-            if status == "skip":
-                partial = True
-                continue
-            if status == "err":
-                stats["tile_fail"] += 1
-                consecutive_fail += 1
-                n = side["fails"][key] = side["fails"].get(key, 0) + 1
-                log(f"  ! karo {key} başarısız ({n}): {payload}")
-                if n >= 3:
-                    side["deferred"] += [r["id"] for r in recs if "id" in r]
-                if consecutive_fail >= 10 and time.time() < deadline:
-                    log("  ! art arda 10 hata; 10 dk bekleniyor")
-                    time.sleep(min(600, max(0, deadline - time.time())))
-                    consecutive_fail = 0
-                continue
-            consecutive_fail = 0
-            for r in recs:
-                try:
-                    fix_record(r, payload, side, cc)
-                    stats["records"] += 1
-                except Exception:
-                    stats["rec_fail"] += 1
-                    log(f"  ! kayıt {r.get('id')} hata:\n" + traceback.format_exc(limit=3))
-            done_tiles += 1
-            if done_tiles % 25 == 0 or done_tiles == total_tiles:
-                log(f"  {cc}: {done_tiles}/{total_tiles} karo tamamlandı (kayıt: {stats['records']})")
+        pass_no, batch = 0, tiles
+        while batch:
+            net_failed, partial = run_tiles(batch)
+            if partial or not net_failed:
+                break
+            pass_no += 1
+            if pass_no > 4 or time.time() > deadline:
+                stats["net_outage"] = True       # sunucular erişilemiyor: tur erken biter, cron 6 saat sonra yeniden dener
+                log(f"  ! {len(net_failed)} karo Overpass erişilemediği için sonraki tura kaldı")
+                break
+            wait = min(config.NET_COOLDOWN_S * pass_no, max(0, deadline - time.time()))
+            log(f"  ! {len(net_failed)} karo ağ hatası aldı; {int(wait)} sn sonra yeniden denenecek (deneme {pass_no}/4)")
+            time.sleep(wait)
+            batch = net_failed
     finally:
-        ex.shutdown(wait=True, cancel_futures=True)
         remaining = [r for r in data if needs_work(r, set(side["deferred"])) and ok_coord(r)]
         complete = not partial and not remaining
         if complete:
@@ -277,7 +320,7 @@ def process_country(cc, deadline, stats):
         stats["pending"] = len(side["deferred"]) if complete else 0
         if complete:
             side["fails"], side["deferred"] = {}, []      # bir sonraki turda yeniden denensin
-        jsave(os.path.join(STATE, f"{cc}.json"), side)
+        jsave(sidecar, side)
         log(f"{cc}: yazıldı {size/1048576:.1f} MB, kalan {len(remaining)}, notes_modu={mode}")
     return "done" if complete else "partial"
 
@@ -299,7 +342,15 @@ def set_output(restart):
             f.write(f"restart={'true' if restart else 'false'}\n")
 
 
+def _term(*_):
+    raise KeyboardInterrupt()
+
+
 def main():
+    try:
+        signal.signal(signal.SIGTERM, _term)
+    except (ValueError, OSError):
+        pass
     t0 = time.time()
     deadline = t0 + config.RUN_BUDGET_MIN * 60
     stats = {"records": 0, "tile_fail": 0, "rec_fail": 0}
@@ -337,7 +388,13 @@ def main():
         write_status(g, "-", stats)
         jsave(gpath, g)
         commit_push(f"bot: ara kayıt ({len(g['done'])}/{len(files)} ülke)")
-        set_output(True)
+        set_output(not stats.get("net_outage"))
+    except KeyboardInterrupt:
+        log("iptal sinyali: veri kaydediliyor")
+        try:
+            commit_push("bot: iptal sonrası kayıt")
+        finally:
+            set_output(False)
     except Exception:
         log("KRİTİK HATA\n" + traceback.format_exc())
         try:

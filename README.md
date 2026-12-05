@@ -26,8 +26,10 @@ Bot çalışırken `data/*.json` dosyalarını elle düzenlemeyin (birleştirme 
 - Mesafe kuş uçuşudur (`km`), yol mesafesi değildir.
 - `notes` içindeki YAKIN ÇEVRE satırı 5 dilde yeniden yazılır; üst üste birikmiş eski bloklar temizlenir;
   `details.nearbyFacilities` yeniden üretilir.
-- `nearbyJson`, `zengin.cevre`, `zengin.kritik_noktalar` (nearby'in kopyaları) silinir; dosya sıkıştırılmış
-  (minified) yazılır; 95 MB'ı aşarsa not alanları otomatik küçültülür.
+- Uygulamanın okumadığı alanlar silinir: `details` (içindeki `nearbyFacilities` uygulamada lat=0,lng=0,km=0 SAHTE yakın yer üretiyordu),
+  `zengin`, `notes_5lang`, `notes.note_i18n`, `nearbyJson`; `description_i18n.tr` varsa `notes.description` kopyası da silinir.
+  `facility_dist` alanı (en yakın WC / içme suyu, metre) eklenir; uygulama bunu metin ayrıştırmasına tercih eder.
+  Dosya sıkıştırılmış (minified) yazılır; 95 MB'ı aşarsa sadece `.gz` yazılır (uygulama `.gz`'yi `.json`'a tercih eder).
 
 ## Ayarlar (bot/config.py veya ortam değişkeni)
 | Ayar | Anlamı |
@@ -35,6 +37,13 @@ Bot çalışırken `data/*.json` dosyalarını elle düzenlemeyin (birleştirme 
 | `NOTES_MODE` | `i18n_only` (varsayılan: `notes.description_i18n` kalır, `notes_5lang` silinir) / `notes_5lang_only` / `both`. |
 | `REFRESH_DAYS` | Biten ülke kaç gün sonra yeniden taransın (60) |
 | `RUN_BUDGET_MIN` | Bir turun süresi (340 dk; GitHub sınırı 360) |
+
+## Dayanıklılık (v2)
+- **Ara commit:** İşlem sürerken `CKPT_MIN` (45 dk) aralıkla veri + durum commit edilir; iş iptal olsa/çökse ilerleme kaybolmaz.
+- **İptal sinyali:** GitHub'da "Cancel workflow" denirse bot veriyi kaydedip commit eder.
+- **Overpass kesintisi:** Tüm sunucular erişilemezse bot karoyu hatalı saymaz, bekleyip (5/10/15/20 dk) yeniden dener; düzelmezse turu erken bitirir, cron 6 saat sonra devam eder.
+- **Takılma yok:** Sorgu zaman aşımı 90 sn; aşılırsa bölge 4'e bölünür. 6 Overpass sunucusu kullanılır.
+- Hata mesajı artık kesilmeden, hangi sunucunun hangi hatayı verdiğiyle yazılır.
 
 ## Hız
 - 3 paralel Overpass isteği (3 farklı sunucu); biri yanıt vermezse/yavaşsa otomatik bırakılır, diğerine geçilir.

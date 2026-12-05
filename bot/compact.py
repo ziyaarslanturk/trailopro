@@ -20,6 +20,9 @@ def _drop(rec, path):
 def compact_record(rec, notes_mode):
     for path in config.DROP_FIELDS:
         _drop(rec, path)
+    n = rec.get("notes")
+    if isinstance(n, dict) and isinstance(n.get("description_i18n"), dict) and n["description_i18n"].get("tr"):
+        n.pop("description", None)               # uygulama description_i18n.tr'yi esas alır
     for k in ("latitude", "longitude"):
         if isinstance(rec.get(k), float):
             rec[k] = round(rec[k], 6)
@@ -45,15 +48,7 @@ def write_country(path, data, notes_mode=None, write_gz=False, log=print):
             compact_record(rec, mode)
     s = dumps(data)
     limit = config.MAX_FILE_MB * 1024 * 1024
-    for esc in ("i18n_only",):                   # uygulama description_i18n okuyor: en küçük güvenli mod
-        if len(s.encode("utf-8")) <= limit or mode == esc:
-            break
-        log(f"  ! {os.path.basename(path)} {len(s)//1048576} MB > sınır; notes modu {esc} yapılıyor")
-        mode = esc
-        for rec in data:
-            if isinstance(rec, dict):
-                compact_record(rec, mode)
-        s = dumps(data)
+    # notes_5lang zaten DROP_FIELDS ile silinir; boyut yine de aşılırsa aşağıda sadece .gz yazılır.
     raw = s.encode("utf-8")
     back = json.loads(s)
     if not isinstance(back, list) or len(back) != len(data):

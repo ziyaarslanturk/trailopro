@@ -1,10 +1,8 @@
 """notes alanlarındaki YAKIN ÇEVRE satırını ve details.nearbyFacilities'i yeniler."""
 from . import config
-from .i18n import FACILITY, NEARBY_LABEL, nearby_line
+from .i18n import NEARBY_LABEL, nearby_line
 
 LABELS = tuple(v + ":" for v in NEARBY_LABEL.values())
-FAC_KM = {"MARKET": 5, "FUEL": 5, "PHARMACY": 5, "WATER": 5, "TOILET": 5, "WORSHIP": 5,
-          "HOSPITAL": 25, "POLICE": 25}
 
 
 LOC_LABELS = ("KONUM:", "LOCATION:", "LAGE:", "РАСПОЛОЖЕНИЕ:", "الموقع:")
@@ -54,15 +52,3 @@ def update_notes(rec, nb):
                 n5[l] = i18n[l]
             else:
                 n5[l] = replace_line(n5[l], lines[l])
-
-
-def update_facilities(rec, nb):
-    d = rec.get("details")
-    if not isinstance(d, dict) or "nearbyFacilities" not in d:
-        return
-    keep = [f for f in d["nearbyFacilities"] if isinstance(f, dict) and f.get("en") == "Food/Restaurant"]
-    got = []
-    for cat, lim in FAC_KM.items():
-        if any(i["type"] == cat and i["km"] <= lim for i in nb):
-            got.append(dict(FACILITY[cat]))
-    d["nearbyFacilities"] = got + keep
