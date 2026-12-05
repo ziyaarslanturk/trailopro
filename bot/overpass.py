@@ -101,7 +101,7 @@ class Overpass:
                     if "runtime error" in remark or "out of memory" in remark or "timed out" in remark:
                         raise QueryTooHeavy(remark)
                     return j.get("elements", [])
-                last = f"HTTP {r.status_code}"
+                last = f"HTTP {r.status_code} ({url})"
                 if r.status_code == 400:
                     raise OverpassError("400 " + r.text[:200])
                 if r.status_code == 504:
@@ -109,15 +109,17 @@ class Overpass:
                     if n504 >= 2:                      # sunucu iki kez zaman aşımına uğradı: sorgu büyük
                         raise QueryTooHeavy("504 x2")
                     _ban_for(url, 30)
+                elif r.status_code in (502, 503):
+                    _ban_for(url, 20 + random.random() * 15)
                 elif r.status_code == 429:
                     _ban_for(url, max(float(r.headers.get("Retry-After", 0) or 0), 60))
                 else:
-                    _ban_for(url, 90)
+                    _ban_for(url, 60)
             except OverpassError:
                 raise
             except (requests.RequestException, ValueError) as e:
                 last = repr(e)[:120]
-                _ban_for(url, 120)
+                _ban_for(url, 60)
             time.sleep(random.random() * 2)
         raise OverpassError(f"başarısız: {last}")
 
