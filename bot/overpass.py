@@ -1,5 +1,6 @@
 """Overpass istemcisi: sunucu havuzu, geçici yasaklama (boş beklemeyi önler), ağır sorguyu bölme."""
 import random
+import re
 import threading
 import time
 
@@ -36,6 +37,12 @@ def _ban_for(url, secs):
         _ban[url] = max(_ban.get(url, 0), time.time() + secs)
 
 
+def _extract_html_message(text):
+    clean = re.sub(r"<[^>]+>", " ", text)
+    clean = re.sub(r"\s+", " ", clean).strip()
+    return clean[:160]
+
+
 class Overpass:
     def __init__(self, offset=0, log=print, max_attempts=10):
         self.s = requests.Session()
@@ -50,7 +57,7 @@ class Overpass:
             raise OverpassError("süre doldu")
 
     def query(self, ql):
-        last, n504 = None, 0
+        last, n504, n_xml_heavy = None, 0, 0
         for n in range(self.max_attempts):
             self._check()
             url, wait = _pick(self.offset)
@@ -69,8 +76,17 @@ class Overpass:
                     try:
                         j = r.json()
                     except ValueError as e:
-                        last = f"geçersiz JSON: {r.text[:80]!r}" if r.text else repr(e)[:80]
-                        _ban_for(url, 20 + random.random() * 10)
+                        low = text.lower()
+                        msg = _extract_html_message(text) if "<" in text else repr(e)[:120]
+                        if any(k in low for k in ("timed out", "runtime error", "out of memory", "too many requests", "memory")):
+                            n_xml_heavy += 1
+                            last = f"XML/HTML sınır/zaman aşımı: {msg}"
+                            _ban_for(url, 25 + random.random() * 15)
+                            if n_xml_heavy >= 2:
+                                raise QueryTooHeavy(last)
+                        else:
+                            last = f"geçersiz JSON/HTML: {msg}"
+                            _ban_for(url, 25 + random.random() * 15)
                         time.sleep(random.random() * 2)
                         continue
                     remark = (j.get("remark") or "").lower()
