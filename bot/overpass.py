@@ -78,7 +78,10 @@ class Overpass:
                     except ValueError as e:
                         low = text.lower()
                         msg = _extract_html_message(text) if "<" in text else repr(e)[:120]
-                        if any(k in low for k in ("timed out", "runtime error", "out of memory", "too many requests", "memory")):
+                        if "open64" in low or "no such" in low:
+                            last = f"sunucu dosya hatası ({url}): {msg}"
+                            _ban_for(url, 90 + random.random() * 30)
+                        elif any(k in low for k in ("timed out", "runtime error", "out of memory", "too many requests", "memory")):
                             n_xml_heavy += 1
                             last = f"XML/HTML sınır/zaman aşımı: {msg}"
                             _ban_for(url, 25 + random.random() * 15)
@@ -90,6 +93,11 @@ class Overpass:
                         time.sleep(random.random() * 2)
                         continue
                     remark = (j.get("remark") or "").lower()
+                    if "open64" in remark or "no such" in remark:
+                        last = f"sunucu dosya hatası ({url}): {remark[:120]}"
+                        _ban_for(url, 90 + random.random() * 30)
+                        time.sleep(random.random() * 2)
+                        continue
                     if "runtime error" in remark or "out of memory" in remark or "timed out" in remark:
                         raise QueryTooHeavy(remark)
                     return j.get("elements", [])
