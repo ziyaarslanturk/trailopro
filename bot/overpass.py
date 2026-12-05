@@ -60,7 +60,19 @@ class Overpass:
             try:
                 r = self.s.post(url, data={"data": ql}, timeout=(15, config.QUERY_TIMEOUT_S + 90))
                 if r.status_code == 200:
-                    j = r.json()
+                    text = r.text.strip()
+                    if not text:
+                        last = "boş yanıt (200)"
+                        _ban_for(url, 15 + random.random() * 10)
+                        time.sleep(random.random() * 2)
+                        continue
+                    try:
+                        j = r.json()
+                    except ValueError as e:
+                        last = f"geçersiz JSON: {r.text[:80]!r}" if r.text else repr(e)[:80]
+                        _ban_for(url, 20 + random.random() * 10)
+                        time.sleep(random.random() * 2)
+                        continue
                     remark = (j.get("remark") or "").lower()
                     if "runtime error" in remark or "out of memory" in remark or "timed out" in remark:
                         raise QueryTooHeavy(remark)
