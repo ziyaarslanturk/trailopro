@@ -1,13 +1,234 @@
-fill()
+"""Ana döngü: ülkeleri sırayla tarar, düzeltir, kaydeder, git'e yazar."""
+import collections
+import datetime as dt
+import itertools
+import json
+import math
+import os
+import subprocess
+import threading
+import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+
+from . import config, nearby as nb_mod, notes
+from .compact import write_country
+from .geo import valid_coord, deg_margin
+from .naming import apply_name, final_names, is_generic
+from .osmdata import local_ql, parse, wide_ql
+from .overpass import Overpass, OverpassError, fetch
+
+REPO = os.path.abspath(os.getenv("REPO_DIR", "."))
+DATA = os.path.join(REPO, os.getenv("DATA_SUBDIR", "data"))
+STATE = os.path.join(REPO, "bot-state")
+BRANCH = os.getenv("TARGET_BRANCH", "main")
+ONLY = [x.strip().upper() for x in os.getenv("ONLY", "").split(",") if x.strip()]
+TODAY = dt.date.today().isoformat()
+
+
+def log(*a):
+    print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+def jload(path, default):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def jsave(path, obj):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(path + ".tmp", path)
+
+
+# ---------------------------------------------------------------- git
+def git(*args, check=True):
+    r = subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True)
+    if check and r.returncode:
+        raise RuntimeError(f"git {' '.join(args)}: {r.stderr.strip()[:300]}")
+    return r
+
+
+def commit_push(msg):
+    if not os.path.isdir(os.path.join(REPO, ".git")):
+        return
+    git("config", "user.name", "trailopro-bot", check=False)
+    git("config", "user.email", "trailopro-bot@users.noreply.github.com", check=False)
+    git("add", "-A", "--", os.path.relpath(DATA, REPO), "bot-state", check=False)
+    if git("diff", "--cached", "--quiet", check=False).returncode == 0:
+        return
+    git("commit", "-m", msg)
+    for n in range(4):
+        r = git("push", "origin", f"HEAD:{BRANCH}", check=False)
+        if r.returncode == 0:
+            log("  push tamam")
+            return
+        log("  push reddedildi, rebase deneniyor:", r.stderr.strip()[:120])
+        if git("pull", "--rebase", "origin", BRANCH, check=False).returncode:
+            git("rebase", "--abort", check=False)
+            time.sleep(20)
+    log("  ! push başarısız; veri diskte, sonraki turda yeniden denenecek")
+
+
+# ---------------------------------------------------------------- kayıt işleme
+def _cur_generic(rec):
+    names = [rec.get("name_local")]
+    if isinstance(rec.get("name"), dict):
+        names += list(rec["name"].values())
+    return all(is_generic(n) for n in names)
+
+
+def needs_work(rec, deferred):
+    if not isinstance(rec, dict) or rec.get("id") in deferred:
+        return False
+    dq = rec.get("data_quality")
+    if not isinstance(dq, dict) or dq.get("v") != config.VERSION:
+        return True
+    try:
+        age = (dt.date.today() - dt.date.fromisoformat(dq.get("d", "1970-01-01"))).days
+    except ValueError:
+        return True
+    return age >= config.REFRESH_DAYS
+
+
+def fix_record(rec, pois, side, cc):
+    lat, lon = rec.get("latitude"), rec.get("longitude")
+    dq = {"v": config.VERSION, "d": TODAY, "src": "OSM"}
+    if not valid_coord(lat, lon):
+        dq["n"] = "badcoord"
+        rec["data_quality"] = dq
+        return
+    rid = str(rec.get("id", ""))
+    b = nb_mod.scan(lat, lon, pois)
+    nb = nb_mod.build_nearby(b)
+    rec["nearby"] = nb
+    notes.update_notes(rec, nb)
+    notes.update_facilities(rec, nb)
+    for i in nb:
+        i.pop("_n", None)
+    z = rec.get("zengin")
+    if isinstance(z, dict) and isinstance(z.get("konum"), dict):
+        s = next((i for i in nb if i["type"] == "SETTLEMENT"), None)
+        if s:
+            z["konum"]["koy"] = s["name"]
+    if rid in side["names"]:
+        dq["n"] = "gen"
+    elif _cur_generic(rec):
+        meta = nb_mod.name_candidate(b, rid[1:])
+        if meta:
+            side["names"][rid] = meta
+            apply_name(rec, meta, (False, None, 0), cc)
+            dq["n"] = "gen"
+        else:
+            dq["n"] = "unres"
+    else:
+        dq["n"] = "orig"
+    rec["data_quality"] = dq
+
+
+def finalize_names(data, side, cc):
+    pos = {r["id"]: (r["latitude"], r["longitude"]) for r in data
+           if isinstance(r, dict) and r.get("id") in side["names"] and valid_coord(r.get("latitude"), r.get("longitude"))}
+    metas = {i: side["names"][i] for i in pos}
+    plan = final_names(metas, pos)
+    for rec in data:                             # aynı id'li yinelenen kayıt olsa da hepsi güncellenir
+        if isinstance(rec, dict) and rec.get("id") in plan:
+            apply_name(rec, metas[rec["id"]], plan[rec["id"]], cc)
+
+
+# ---------------------------------------------------------------- tarama
+def bbox_of(recs, margin):
+    lats = [r["latitude"] for r in recs]
+    lons = [r["longitude"] for r in recs]
+    mid = (min(lats) + max(lats)) / 2
+    dlat, dlon = deg_margin(mid, margin * 111320.0)
+    return (max(-90, min(lats) - dlat), max(-180, min(lons) - dlon),
+            min(90, max(lats) + dlat), min(180, max(lons) + dlon))
+
+
+_tl = threading.local()
+_cnt = itertools.count()
+DEADLINE = [0.0]
+
+
+def get_client():
+    """İş parçacığı başına bir istemci; her biri farklı sunucudan başlar."""
+    if not hasattr(_tl, "c"):
+        _tl.c = Overpass(offset=next(_cnt), log=log)
+    _tl.c.deadline = DEADLINE[0]
+    return _tl.c
+
+
+def tile_task(wk, recs, wide_cache, wlocks, wide_recs):
+    """Bir iş parçacığında: geniş (hastane/polis/yerleşim) + yerel (WC/su/...) verisini çek."""
+    if time.time() > DEADLINE[0]:
+        return ("skip", None)
+    try:
+        with wlocks[wk]:
+            if wk not in wide_cache:
+                wide_cache[wk] = parse(fetch(get_client(), wide_ql, bbox_of(wide_recs[wk], config.WIDE_MARGIN_DEG)))
+        local = parse(fetch(get_client(), local_ql, bbox_of(recs, config.LOCAL_MARGIN_DEG)))
+        return ("ok", local + wide_cache[wk])
+    except OverpassError as e:
+        return ("err", str(e))
+    except Exception as e:                       # ağ dışı beklenmeyen hata da kaydı bozmasın
+        return ("err", repr(e))
+
+
+def process_country(cc, deadline, stats):
+    DEADLINE[0] = deadline
+    stats["pending"] = 0
+    path = os.path.join(DATA, f"{cc}.json")
+    data = jload(path, None)
+    if not isinstance(data, list) or not data or not all(isinstance(r, dict) for r in data[:50]):
+        log(f"{cc}: kamp listesi değil, atlandı")
+        return "skip"
+    side = jload(os.path.join(STATE, f"{cc}.json"), {})
+    side.setdefault("names", {})
+    side.setdefault("fails", {})
+    side.setdefault("deferred", [])
+    deferred = set(side["deferred"])
+    ok_coord = lambda r: valid_coord(r.get("latitude"), r.get("longitude"))
+    for r in data:                               # geçersiz koordinatlılar işaretlensin
+        if needs_work(r, deferred) and not ok_coord(r):
+            fix_record(r, [], side, cc)
+    todo = [r for r in data if needs_work(r, deferred) and ok_coord(r)]
+    log(f"{cc}: {len(data)} kayıt, işlenecek {len(todo)}")
+
+    wide_groups, wide_recs = {}, {}
+    for r in todo:
+        wk = (math.floor(r["latitude"] / config.WIDE_CELL_DEG), math.floor(r["longitude"] / config.WIDE_CELL_DEG))
+        lk = (math.floor(r["latitude"] / 0.2), math.floor(r["longitude"] / 0.2))
+        wide_groups.setdefault(wk, {}).setdefault(lk, []).append(r)
+        wide_recs.setdefault(wk, []).append(r)
+    tiles = [(wk, lk, recs) for wk in sorted(wide_groups) for lk, recs in sorted(wide_groups[wk].items())]
+    left = collections.Counter(wk for wk, _, _ in tiles)
+    wide_cache, wlocks = {}, {wk: threading.Lock() for wk in wide_groups}
+
+    partial, consecutive_fail = False, 0
+    ex = ThreadPoolExecutor(max_workers=max(1, config.WORKERS))
+    try:
+        it, pending = iter(tiles), collections.deque()
+
+        def fill():
+            while len(pending) < config.WORKERS * 2:
+                t = next(it, None)
+                if t is None:
+                    return
+                pending.append((t, ex.submit(tile_task, t[0], t[2], wide_cache, wlocks, wide_recs)))
+
+        fill()
         done_tiles = 0
         total_tiles = len(tiles)
         last_hb = time.monotonic()
         while pending:
             (wk, lk, recs), fut = pending.popleft()
             key = f"{lk[0]}_{lk[1]}"
-            while not fut.done():
-                if fut.result.__qualname__:
-                    pass
+            while True:
                 try:
                     status, payload = fut.result(timeout=30)
                     break
@@ -46,3 +267,85 @@ fill()
             done_tiles += 1
             if done_tiles % 25 == 0 or done_tiles == total_tiles:
                 log(f"  {cc}: {done_tiles}/{total_tiles} karo tamamlandı (kayıt: {stats['records']})")
+    finally:
+        ex.shutdown(wait=True, cancel_futures=True)
+        remaining = [r for r in data if needs_work(r, set(side["deferred"])) and ok_coord(r)]
+        complete = not partial and not remaining
+        if complete:
+            finalize_names(data, side, cc)
+        size, mode = write_country(path, data, log=log)
+        stats["pending"] = len(side["deferred"]) if complete else 0
+        if complete:
+            side["fails"], side["deferred"] = {}, []      # bir sonraki turda yeniden denensin
+        jsave(os.path.join(STATE, f"{cc}.json"), side)
+        log(f"{cc}: yazıldı {size/1048576:.1f} MB, kalan {len(remaining)}, notes_modu={mode}")
+    return "done" if complete else "partial"
+
+
+def write_status(g, cc, stats):
+    done = len(g.get("done", {}))
+    lines = ["# Bot durumu", "", f"- Güncelleme: {dt.datetime.utcnow():%Y-%m-%d %H:%M} UTC",
+             f"- Biten ülke: {done}", f"- Şu an: {cc}",
+             f"- Bu turda işlenen kayıt: {stats['records']}, karo hatası: {stats['tile_fail']}, kayıt hatası: {stats['rec_fail']}"]
+    os.makedirs(STATE, exist_ok=True)
+    with open(os.path.join(STATE, "STATUS.md"), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+def set_output(restart):
+    p = os.getenv("GITHUB_OUTPUT")
+    if p:
+        with open(p, "a") as f:
+            f.write(f"restart={'true' if restart else 'false'}\n")
+
+
+def main():
+    t0 = time.time()
+    deadline = t0 + config.RUN_BUDGET_MIN * 60
+    stats = {"records": 0, "tile_fail": 0, "rec_fail": 0}
+    gpath = os.path.join(STATE, "global.json")
+    g = jload(gpath, {"done": {}, "cycle": 1})
+    try:
+        files = sorted(f[:-5] for f in os.listdir(DATA)
+                       if len(f) == 7 and f.endswith(".json") and f[:2].isalpha() and f[:2].isupper())
+        if ONLY:
+            files = [c for c in files if c in ONLY]
+        def fresh(c):
+            e = g["done"].get(c)
+            if not e:
+                return False
+            age = (dt.date.today() - dt.date.fromisoformat(e["d"])).days
+            return age < (3 if e.get("p") else config.REFRESH_DAYS)   # ertelenen kayıt varsa 3 gün sonra tekrar
+        queue = [c for c in files if not fresh(c)]
+        log(f"{len(files)} ülke dosyası, sırada {len(queue)}")
+        if not queue:
+            set_output(False)
+            return
+        for cc in queue:
+            if time.time() > deadline:
+                break
+            try:
+                st = process_country(cc, deadline, stats)
+            except Exception:
+                log(f"{cc}: HATA\n" + traceback.format_exc(limit=5))
+                continue
+            if st in ("done", "skip"):
+                g["done"][cc] = {"d": TODAY, "p": stats.get("pending", 0)} if st == "done" else {"d": TODAY}
+                jsave(gpath, g)
+                write_status(g, cc, stats)
+                commit_push(f"bot: {cc} düzeltildi ({len(g['done'])}/{len(files)})")
+        write_status(g, "-", stats)
+        jsave(gpath, g)
+        commit_push(f"bot: ara kayıt ({len(g['done'])}/{len(files)} ülke)")
+        set_output(True)
+    except Exception:
+        log("KRİTİK HATA\n" + traceback.format_exc())
+        try:
+            commit_push("bot: kritik hata sonrası kayıt")
+        except Exception:
+            pass
+        set_output(time.time() - t0 > 600)
+
+
+if __name__ == "__main__":
+    main()
