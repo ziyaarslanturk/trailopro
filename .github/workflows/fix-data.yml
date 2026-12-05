@@ -1,0 +1,68 @@
+name: fix-data
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Verinin yazılacağı dal (ilk deneme için data-fix, sonra main)"
+        default: "main"
+      only:
+        description: "Sadece bu ülkeler (örn: TR,DE). Boş = hepsi"
+        default: ""
+  schedule:
+    - cron: "17 */6 * * *"      # yedek: zincir kopsa bile en geç 6 saatte bir uyanır
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: trailopro-fix
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    env:
+      TARGET_BRANCH: ${{ inputs.branch || 'main' }}
+      ONLY: ${{ inputs.only || '' }}
+    steps:
+      - name: Bot kodu (main)
+        uses: actions/checkout@v4
+        with:
+          path: code
+
+      - name: Hedef dal yoksa main'den oluştur
+        working-directory: code
+        run: |
+          git ls-remote --exit-code --heads origin "$TARGET_BRANCH" >/dev/null 2>&1 \
+            || git push origin "HEAD:refs/heads/$TARGET_BRANCH"
+
+      - name: Veri dalı
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch || 'main' }}
+          path: repo
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r code/bot/requirements.txt
+
+      - name: Botu çalıştır
+        id: bot
+        working-directory: code
+        env:
+          REPO_DIR: ${{ github.workspace }}/repo
+          RUN_BUDGET_MIN: "335"
+        run: python -m bot.run
+
+      - name: Kendini yeniden başlat
+        if: always() && steps.bot.outputs.restart == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run fix-data.yml --repo "${{ github.repository }}" --ref "${{ github.event.repository.default_branch || github.ref_name }}" \
+            -f branch="$TARGET_BRANCH" -f only="$ONLY"
