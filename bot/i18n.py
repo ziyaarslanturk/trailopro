@@ -31,6 +31,36 @@ SUB = {
     "tap":       {"tr": "Su musluğu", "en": "Water tap", "de": "Wasserhahn", "ru": "Водопроводный кран", "ar": "صنبور"},
 }
 
+# Görülecek yer / tepe / plaj alt türleri: adı yoksa İngilizce tür adı yerine bunlar yazılır
+SUB.update({
+    "peak":     {"tr": "Zirve", "en": "Peak", "de": "Gipfel", "ru": "Вершина", "ar": "قمة"},
+    "hill":     {"tr": "Tepe", "en": "Hill", "de": "Hügel", "ru": "Холм", "ar": "تل"},
+    "beach":    {"tr": "Plaj", "en": "Beach", "de": "Strand", "ru": "Пляж", "ar": "شاطئ"},
+    "viewpoint": {"tr": "Manzara noktası", "en": "Viewpoint", "de": "Aussichtspunkt", "ru": "Смотровая площадка", "ar": "نقطة مشاهدة"},
+    "attraction": {"tr": "Turistik yer", "en": "Attraction", "de": "Sehenswürdigkeit", "ru": "Достопримечательность", "ar": "معلم سياحي"},
+    "museum":   {"tr": "Müze", "en": "Museum", "de": "Museum", "ru": "Музей", "ar": "متحف"},
+    "ruins":    {"tr": "Harabe", "en": "Ruins", "de": "Ruine", "ru": "Руины", "ar": "أطلال"},
+    "castle":   {"tr": "Kale", "en": "Castle", "de": "Burg", "ru": "Замок", "ar": "قلعة"},
+    "archaeological_site": {"tr": "Ören yeri", "en": "Archaeological site", "de": "Ausgrabungsstätte", "ru": "Археологический памятник", "ar": "موقع أثري"},
+    "monument": {"tr": "Anıt", "en": "Monument", "de": "Denkmal", "ru": "Памятник", "ar": "نصب تذكاري"},
+    "fort":     {"tr": "Hisar", "en": "Fort", "de": "Fort", "ru": "Форт", "ar": "حصن"},
+    "tomb":     {"tr": "Mezar/Türbe", "en": "Tomb", "de": "Grabmal", "ru": "Гробница", "ar": "ضريح"},
+    "monastery": {"tr": "Manastır", "en": "Monastery", "de": "Kloster", "ru": "Монастырь", "ar": "دير"},
+    "citywalls": {"tr": "Şehir surları", "en": "City walls", "de": "Stadtmauer", "ru": "Городские стены", "ar": "أسوار المدينة"},
+    "city_gate": {"tr": "Şehir kapısı", "en": "City gate", "de": "Stadttor", "ru": "Городские ворота", "ar": "بوابة المدينة"},
+    "aqueduct": {"tr": "Su kemeri", "en": "Aqueduct", "de": "Aquädukt", "ru": "Акведук", "ar": "قناة مائية"},
+    "ship":     {"tr": "Tarihi gemi", "en": "Historic ship", "de": "Historisches Schiff", "ru": "Исторический корабль", "ar": "سفينة تاريخية"},
+})
+
+# Ad yerine yazılmış tür sözcükleri (İngilizce vb.). Ad bunlardan biriyse yok sayılır, Türkçe etiket kullanılır.
+EXTRA_GENERIC = {
+    "workshop", "workshops", "toilet", "toilets", "public toilet", "public toilets", "wc", "restroom",
+    "sight", "sights", "settlement", "settlements", "peak", "hill", "beach", "village", "hamlet", "town", "city",
+    "water", "drinking water", "tap", "spring", "fountain", "shop", "store", "market", "fuel", "gas station",
+    "pharmacy", "hospital", "clinic", "police", "mosque", "church", "temple", "viewpoint", "attraction",
+    "museum", "ruins", "castle", "monument", "unnamed", "no name", "noname", "none", "null", "n/a",
+}
+
 DIRS = {
     "tr": ["Kuzey", "Kuzeydoğu", "Doğu", "Güneydoğu", "Güney", "Güneybatı", "Batı", "Kuzeybatı"],
     "en": ["North", "Northeast", "East", "Southeast", "South", "Southwest", "West", "Northwest"],
@@ -68,25 +98,51 @@ def pick(names, lang):
     return names.get(lang) or names.get("n") or names.get("en") or next(iter(names.values()), "")
 
 
+def _norm(s):
+    """Türkçe harfleri bozmadan küçült: İ->i, I->ı; _ ve fazla boşluk temizlenir."""
+    return " ".join(str(s).replace("İ", "i").replace("I", "ı").replace("_", " ").lower().split())
+
+
+def _generic_set():
+    g = set(EXTRA_GENERIC)
+    for d in list(CAT.values()) + list(SUB.values()) + list(FACILITY.values()):
+        g |= {_norm(v) for v in d.values()}
+    g |= {_norm(k) for k in list(CAT) + list(SUB)}
+    return g
+
+
+GENERIC_LABELS = _generic_set()
+
+
+def is_generic_label(name):
+    return not name or _norm(name) in GENERIC_LABELS
+
+
 def item_label(it, lang):
-    cat, sub, name = it["type"], it.get("sub"), it.get("_n", it.get("name")) or ""
+    """Öğenin gösterilecek adı. OSM adı yoksa ya da 'peak/toilet/settlement/sight/workshop' gibi bir tür
+    sözcüğüyse seçilen dilde tür etiketi yazılır (asla ham İngilizce tür adı değil)."""
+    cat = it["type"]
+    sub = it.get("sub") or it.get("_s")
+    nm = it.get("_nm")
+    name = (pick(nm, lang) if isinstance(nm, dict) and nm else it.get("_n", it.get("name"))) or ""
     key = (sub + "_wc") if (cat == "TOILET" and sub in ("mosque", "fuel")) else (sub if sub in SUB else None)
     fallback = (SUB[key] if key else CAT[cat])[lang]
     if cat == "TOILET" and key in ("mosque_wc", "fuel_wc"):
-        return f"{fallback} – {name}" if name else fallback
-    generic = {v.lower() for v in CAT[cat].values()} | {v.lower() for k in SUB for v in SUB[k].values()}
-    return name if name and name.lower() not in generic else fallback
+        return f"{fallback} – {name}" if name and not is_generic_label(name) else fallback
+    return fallback if is_generic_label(name) else name
 
 
 def nearby_line(nb, lang):
+    """Yakın çevre satırı: tüm öğeler mesafeye (yakından uzağa) göre sıralı; art arda aynı kategori birleştirilir."""
     if not nb:
         return ""
-    by = {}
-    for it in nb:
-        by.setdefault(it["type"], []).append(it)
-    parts = []
-    for c in CAT_ORDER:
-        if c in by:
-            body = ", ".join(f"{item_label(i, lang)} ({fmt_dist(i['km'] * 1000, lang)})" for i in by[c])
-            parts.append(f"{CAT[c][lang]}: {body}")
+    parts, cur, buf = [], None, []
+    for it in sorted(nb, key=lambda i: (i["km"], CAT_ORDER.index(i["type"]) if i["type"] in CAT_ORDER else 99)):
+        if it["type"] != cur:
+            if buf:
+                parts.append(f"{CAT[cur][lang]}: " + ", ".join(buf))
+            cur, buf = it["type"], []
+        buf.append(f"{item_label(it, lang)} ({fmt_dist(it['km'] * 1000, lang)})")
+    if buf:
+        parts.append(f"{CAT[cur][lang]}: " + ", ".join(buf))
     return f"{NEARBY_LABEL[lang]}: " + ". ".join(parts) + "."
