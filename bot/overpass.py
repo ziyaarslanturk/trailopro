@@ -87,9 +87,9 @@ class Overpass:
                 raise
             except (requests.RequestException, ValueError) as e:
                 host = url.split("/")[2]
-                last = f"{host}: {type(e).__name__}: {str(getattr(e, 'args', ['']) [0])[-260:]}"
+                last = f"{host}: {type(e).__name__}: {str(getattr(e, 'args', [''])[0])[-260:]}"
                 self.log("  . bağlantı hatası", last)
-                _ban_for(url, 180)
+                _ban_for(url, 1800)
             time.sleep(random.random() * 2)
         raise OverpassError(f"başarısız: {last}")
 
