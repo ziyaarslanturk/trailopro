@@ -123,7 +123,8 @@ def fix_record(rec, pois, side, cc):
     notes.update_notes(rec, nb)
     set_facility_dist(rec, nb)
     for i in nb:
-        i.pop("_n", None)
+        for k in ("_n", "_nm", "_s"):             # geçici alanlar kayda yazılmaz
+            i.pop(k, None)
     if rid in side["names"]:
         dq["n"] = "gen"
     elif _cur_generic(rec):
@@ -365,6 +366,8 @@ def main():
             e = g["done"].get(c)
             if not e:
                 return False
+            if e.get("v") != config.VERSION:          # kural sürümü değiştiyse ülke yeniden işlenir
+                return False
             age = (dt.date.today() - dt.date.fromisoformat(e["d"])).days
             return age < (3 if e.get("p") else config.REFRESH_DAYS)   # ertelenen kayıt varsa 3 gün sonra tekrar
         queue = [c for c in files if not fresh(c)]
@@ -381,7 +384,8 @@ def main():
                 log(f"{cc}: HATA\n" + traceback.format_exc(limit=5))
                 continue
             if st in ("done", "skip"):
-                g["done"][cc] = {"d": TODAY, "p": stats.get("pending", 0)} if st == "done" else {"d": TODAY}
+                g["done"][cc] = ({"d": TODAY, "p": stats.get("pending", 0), "v": config.VERSION} if st == "done"
+                                 else {"d": TODAY, "v": config.VERSION})
                 jsave(gpath, g)
                 write_status(g, cc, stats)
                 commit_push(f"bot: {cc} düzeltildi ({len(g['done'])}/{len(files)})")
