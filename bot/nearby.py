@@ -1,6 +1,6 @@
 """Bir kamp noktası için gerçek koordinattan mesafe hesabı ve yakın çevre listesi."""
 from .geo import haversine_m, deg_margin
-from .i18n import item_label
+from .i18n import item_label, pick
 
 # kategori: (yarıçap m, en fazla öğe)
 RULES = {
@@ -12,7 +12,11 @@ SCAN_RADIUS = dict((k, v[0]) for k, v in RULES.items())
 SCAN_RADIUS.update({"CAMP": 150, "COAST": 3000, "PLACE": 60000})
 SMALL = {"neighbourhood", "quarter", "hamlet", "village", "suburb", "borough"}
 BIG = {"town", "city"}
-MERGE_M = 30
+MERGE_M = 60                      # bu kadar yakın aynı kategori öğeler tek sayılır (bina + nokta çifti)
+NAME_DUP_M = 1500                 # aynı adlı öğe bu mesafe içindeyse tekrar sayılır
+PLACE_DUP_M = 4000                # aynı adlı yerleşim için
+CROSS_GROUPS = ({"PEAK", "BEACH", "SIGHT"}, {"SETTLEMENT", "CENTER"})
+CROSS_DUP_M = 500
 NEED_TAG = {"TOILET", "WATER"}
 
 
@@ -35,13 +39,27 @@ def scan(lat, lon, pois):
     return out
 
 
-def _select(cands, limit, need_tag):
+def _nk(name):
+    """Karşılaştırma anahtarı: Türkçe büyük/küçük harf, boşluk, noktalama duyarsız."""
+    import re
+    s = str(name or "").replace("İ", "i").replace("I", "ı").lower()
+    return re.sub(r"[\W_]+", " ", s, flags=re.U).strip()
+
+
+def _same(p, q, name_m):
+    d = haversine_m(p["la"], p["lo"], q["la"], q["lo"])
+    if d <= MERGE_M:
+        return True
+    k = _nk(p["n"])
+    return bool(k) and k == _nk(q["n"]) and d <= name_m
+
+
+def _select(cands, limit, need_tag, name_m=NAME_DUP_M):
     chosen = []
     for d, p in cands:
         if len(chosen) >= limit:
             break
-        dup = next((i for i, (_, q) in enumerate(chosen)
-                    if haversine_m(p["la"], p["lo"], q["la"], q["lo"]) <= MERGE_M), None)
+        dup = next((i for i, (_, q) in enumerate(chosen) if _same(p, q, name_m)), None)
         if dup is None:
             chosen.append((d, p))
         elif p["f"] == "tag" and chosen[dup][1]["f"] != "tag":
@@ -49,7 +67,10 @@ def _select(cands, limit, need_tag):
     if need_tag and chosen and all(p["f"] != "tag" for _, p in chosen):
         t = next(((d, p) for d, p in cands if p["f"] == "tag"), None)
         if t:
-            chosen[-1] = t
+            chosen = [c for c in chosen if not _same(t[1], c[1], name_m)]
+            if len(chosen) >= limit:
+                chosen = chosen[:limit - 1]
+            chosen.append(t)
             chosen.sort(key=lambda x: x[0])
     return chosen
 
@@ -62,8 +83,24 @@ def _item(d, p, cat):
     if p["f"] == "assumed":
         it["conf"] = "assumed"
     it["_n"] = p["n"] or ""                      # ham OSM adı (notlar için; kayıttan önce silinir)
+    it["_nm"] = p.get("nm") or {}                # dil -> ad (name:tr, name:en ...); kayıttan önce silinir
+    it["_s"] = p["s"]                            # alt tür (adı yoksa Türkçe tür etiketi için); kayıttan önce silinir
     it["name"] = item_label(it, "tr")
     return it
+
+
+def _dedupe_cross(items):
+    """Aynı adlı tepe/plaj/görülecek yer ya da yerleşim/şehir birbirinin tekrarıdır; en yakın olan kalır."""
+    kept = []
+    for it in items:                              # items km'ye göre sıralı gelir
+        k = _nk(it.get("_n"))
+        grp = next((g for g in CROSS_GROUPS if it["type"] in g), None)
+        if k and grp and any(q["type"] in grp and _nk(q.get("_n")) == k
+                             and haversine_m(it["lat"], it["lng"], q["lat"], q["lng"]) <= CROSS_DUP_M * (8 if grp is CROSS_GROUPS[1] else 1)
+                             for q in kept):
+            continue
+        kept.append(it)
+    return kept
 
 
 def build_nearby(b, exclude_num=None):
@@ -72,12 +109,16 @@ def build_nearby(b, exclude_num=None):
         c = [x for x in b.get(cat, []) if x[0] <= r]
         out += [_item(d, p, cat) for d, p in _select(c, lim, cat in NEED_TAG)]
     places = b.get("PLACE", [])
-    sett = [x for x in places if x[1]["s"] in SMALL | {"town"} and x[0] <= 30000]
-    out += [_item(d, p, "SETTLEMENT") for d, p in _select(sett, 2, False)]
     ctr = [x for x in places if x[1]["s"] in BIG]
-    out += [_item(d, p, "CENTER") for d, p in _select(ctr, 1, False)]
-    out.sort(key=lambda i: (i["type"], i["km"]))
-    return out
+    ctr_sel = _select(ctr, 1, False, PLACE_DUP_M)
+    out += [_item(d, p, "CENTER") for d, p in ctr_sel]
+    taken = {p["id"] for _, p in ctr_sel}
+    taken_names = {_nk(p["n"]) for _, p in ctr_sel if p["n"]}
+    sett = [x for x in places if x[1]["s"] in SMALL | {"town"} and x[0] <= 30000
+            and x[1]["id"] not in taken and _nk(x[1]["n"]) not in taken_names]
+    out += [_item(d, p, "SETTLEMENT") for d, p in _select(sett, 2, False, PLACE_DUP_M)]
+    out.sort(key=lambda i: (i["km"], i["type"]))   # mesafeye göre: yakından uzağa
+    return _dedupe_cross(out)
 
 
 def name_candidate(b, exclude_num=None):
