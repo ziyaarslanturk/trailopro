@@ -1,6 +1,6 @@
 # Bot durumu
 
-- Güncelleme: 2026-12-09 03:13 UTC
-- Biten ülke: 14
-- Şu an: -
-- Bu turda işlenen kayıt: 2226, karo hatası: 13, kayıt hatası: 0
+- Güncelleme: 2026-12-09 04:02 UTC
+- Biten ülke: 0
+- Şu an: AU 138/2735 karo
+- Bu turda işlenen kayıt: 378, karo hatası: 0, kayıt hatası: 0
