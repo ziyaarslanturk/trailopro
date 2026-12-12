@@ -62,7 +62,7 @@ Gerçek Overpass ile ilk doğrulama için Actions'ta `branch=data-fix`, `only=TR
 ## Yeni kamp botu (yeni-kamp-bot)
 Sunucu, yönetici onayından sonra `yeni-kamp/<ÜLKE>_<id>.json` yazar (`{"op":"upsert","spot":{...}}`). Bu klasörü **ayrı bir bot** işler (`python -m bot.yenibot`,
 iş akışı `.github/workflows/yeni-kamp-bot.yml`). Eski veri botuyla aynı zenginleştirmeyi yapar, farkı yalnız kullanıcı kamplarında çalışmasıdır:
-1. Kampın hangi **ülke sınırı** içinde olduğu OSM sınırlarından bulunur (Overpass `is_in`, ISO3166-1). Beyan edilen `countryCode` yalnız sınır bulunamazsa (deniz kıyısı) kullanılır.
+1. Kampın hangi **ülke sınırı** içinde olduğu OSM sınırlarından bulunur: önce Nominatim reverse (hafif, 1 istek/sn), olmazsa Overpass `is_in` (ISO3166-1). Beyan edilen `countryCode` yalnız sınır hiç bulunamazsa (deniz kıyısı) kullanılır.
 2. Kayıt ülke dosyasındaki standart biçime çevrilip `data/XX.json` içine eklenir (aynı id varsa güncellenir): `latitude/longitude`, 5 dilli `name` + `name_local` + `nameJson`,
    `notes.description_i18n`, `category_ids`, `country_code`.
 3. Eski botla aynı zenginleştirme: `nearby` (yakın yerler), YAKIN ÇEVRE notu (5 dil), `facility_dist`, `data_quality`; adı genelse yerleşim adından yeni ad.

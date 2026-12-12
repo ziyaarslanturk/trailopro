@@ -12,6 +12,8 @@ import signal
 import time
 import traceback
 
+import requests
+
 from . import config, gitsync, run, yenikamp
 from .compact import write_country
 from .geo import valid_coord
@@ -41,26 +43,57 @@ def read_jobs():
     return out
 
 
+_last_nominatim = [0.0]
+
+
+def nominatim_cc(lat, lon):
+    """Ülke kodu için hafif sorgu (Nominatim reverse, zoom=3; OSM sınırları). Bulamazsa None. Politika: en fazla 1 istek/sn."""
+    wait = 1.1 - (time.time() - _last_nominatim[0])
+    if wait > 0:
+        time.sleep(wait)
+    _last_nominatim[0] = time.time()
+    try:
+        r = requests.get("https://nominatim.openstreetmap.org/reverse",
+                         params={"lat": f"{float(lat):.6f}", "lon": f"{float(lon):.6f}", "zoom": 3, "format": "jsonv2", "addressdetails": 1},
+                         headers={"User-Agent": config.USER_AGENT, "Accept-Language": "en"}, timeout=25)
+        if r.status_code == 200:
+            cc = str(((r.json() or {}).get("address") or {}).get("country_code", "")).upper()
+            return cc if len(cc) == 2 and cc.isalpha() else None
+        log("  Nominatim HTTP", r.status_code)
+    except (requests.RequestException, ValueError) as e:
+        log("  Nominatim hatası:", type(e).__name__)
+    return None
+
+
+def overpass_codes(client, lat, lon):
+    """Yedek: Overpass is_in ile sınır kodları (ağır olabilir; 504 olursa boş döner)."""
+    try:
+        els = client.query(f'[out:json][timeout:30];is_in({float(lat):.6f},{float(lon):.6f});'
+                           f'area._["boundary"="administrative"]["admin_level"="2"];out tags;')
+        return [str((e.get("tags") or {}).get("ISO3166-1", "")).upper() for e in els]
+    except OverpassDown:
+        raise
+    except OverpassError as e:
+        log("  Overpass ülke sorgusu hatası:", str(e)[:100])
+        return []
+
+
 def locate(client, spot):
-    """Kampın bulunduğu ülkenin kodu (data/<KOD>.json olan); bulunamazsa None. Ağ yoksa OverpassDown fırlar."""
+    """Kampın bulunduğu ülkenin kodu (data/<KOD>.json olan); bulunamazsa None.
+    Sıra: Nominatim sınırı -> Overpass is_in sınırı -> beyan edilen countryCode (yalnız sınır hiç bulunamazsa)."""
     lat = spot.get("latitude", spot.get("lat"))
     lon = spot.get("longitude", spot.get("lng"))
     if not valid_coord(lat, lon):
         return None
-    codes = []
-    try:
-        els = client.query(f'[out:json][timeout:30];is_in({float(lat):.6f},{float(lon):.6f});'
-                           f'area._["boundary"="administrative"]["admin_level"="2"];out tags;')
-        codes = [str((e.get("tags") or {}).get("ISO3166-1", "")).upper() for e in els]
-    except OverpassDown:
-        raise
-    except OverpassError as e:
-        log("  ülke sorgusu hatası:", str(e)[:150])
-    codes = [c for c in codes if len(c) == 2 and c.isalpha()]
-    if codes:                                    # sınır sorgusu esastır; beyan edilen kod yalnızca sınır bulunamazsa (deniz kıyısı vb.)
-        return next((c for c in codes if os.path.exists(os.path.join(run.DATA, c + ".json"))), None)
+    has = lambda c: len(c) == 2 and c.isalpha() and os.path.exists(os.path.join(run.DATA, c + ".json"))
+    cc = nominatim_cc(lat, lon)
+    if cc:
+        return cc if has(cc) else None
+    codes = [c for c in overpass_codes(client, lat, lon) if len(c) == 2 and c.isalpha()]
+    if codes:
+        return next((c for c in codes if has(c)), None)
     hint = str(spot.get("countryCode") or spot.get("country_code") or "").upper()
-    return hint if len(hint) == 2 and os.path.exists(os.path.join(run.DATA, hint + ".json")) else None
+    return hint if has(hint) else None
 
 
 def enrich_payload(client, rec):

@@ -23,6 +23,9 @@ class Fake:
 def put(fn, obj):
     os.makedirs(KAMP, exist_ok=True); json.dump(obj, open(os.path.join(KAMP, fn), "w"))
 
+# Nominatim sahte: yalnız 41.0/28.0 (deniz kenarı) bulunamasın; 40.1 -> TR; 48.x -> FR
+yenibot.nominatim_cc = lambda lat, lon: "TR" if str(lat).startswith("40.1") else ("FR" if str(lat).startswith("48") else None)
+
 # 1) klasör yok / boş: hata yok, ilerleme 0
 assert yenibot.run_once(Fake()) == 0
 os.makedirs(KAMP); assert yenibot.run_once(Fake()) == 0
@@ -42,6 +45,16 @@ assert r1["country_code"] == "TR" and "latitude" in r1 and "lat" not in r1 and r
 assert "YAKIN ÇEVRE" in r1["notes"]["description_i18n"]["tr"] and "NEARBY" in r1["notes"]["description_i18n"]["en"]
 left = sorted(os.listdir(KAMP)); assert left == ["FR_usr-3.json", "TR_usr-4.json"], left
 print("ülke sınırı + zenginleştirme + silme OK")
+# Nominatim hiçbir şey bulamazsa Overpass is_in, o da 504 verirse beyan edilen kod
+yenibot.nominatim_cc = lambda lat, lon: None
+class Heavy(Fake):
+    def query(self, ql):
+        if "is_in(" in ql: raise yenibot.OverpassError("504 x2")
+        return super().query(ql)
+assert yenibot.locate(Heavy(), {"lat": 41.0, "lng": 28.0, "countryCode": "TR"}) == "TR"
+assert yenibot.locate(Heavy(), {"lat": 41.0, "lng": 28.0, "countryCode": ""}) is None
+assert yenibot.locate(Fake(), {"lat": 40.1, "lng": 29.1, "countryCode": ""}) == "TR"   # Overpass yedeği
+print("ülke bulma yedekleri OK")
 
 # 3) döngü: iş varken beklemeden tekrar, iş yokken bekler
 seq, starts, sleeps = [3, 2, 0, 0, 0, 0], [], []
