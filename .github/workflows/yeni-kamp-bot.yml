@@ -1,0 +1,64 @@
+name: yeni-kamp-bot
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Verinin yazılacağı dal (ilk deneme için data-fix, sonra main)"
+        default: "main"
+  schedule:
+    - cron: "23 */6 * * *"      # yedek: zincir kopsa bile en geç 6 saatte bir uyanır
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: trailopro-yeni-kamp
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    env:
+      TARGET_BRANCH: ${{ inputs.branch || 'main' }}
+    steps:
+      - name: Bot kodu (main)
+        uses: actions/checkout@v4
+        with:
+          path: code
+
+      - name: Hedef dal yoksa main'den oluştur
+        working-directory: code
+        run: |
+          git ls-remote --exit-code --heads origin "$TARGET_BRANCH" >/dev/null 2>&1 \
+            || git push origin "HEAD:refs/heads/$TARGET_BRANCH"
+
+      - name: Veri dalı
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch || 'main' }}
+          path: repo
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r code/bot/requirements.txt
+
+      - name: Yeni kamp botunu çalıştır (iş varsa hemen tekrar, yoksa 15 dk bekler)
+        id: bot
+        working-directory: code
+        env:
+          REPO_DIR: ${{ github.workspace }}/repo
+          RUN_BUDGET_MIN: "335"
+        run: python -m bot.yenibot
+
+      - name: Kendini yeniden başlat
+        if: always() && steps.bot.outputs.restart == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run yeni-kamp-bot.yml --repo "${{ github.repository }}" --ref "${{ github.event.repository.default_branch || github.ref_name }}" \
+            -f branch="$TARGET_BRANCH"

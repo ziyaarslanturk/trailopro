@@ -12,7 +12,7 @@ import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 
-from . import config, nearby as nb_mod, notes
+from . import config, gitsync, nearby as nb_mod, notes
 from .compact import write_country
 from .geo import valid_coord, deg_margin
 from .naming import apply_name, final_names, is_generic
@@ -59,7 +59,9 @@ def commit_push(msg):
         return
     git("config", "user.name", "trailopro-bot", check=False)
     git("config", "user.email", "trailopro-bot@users.noreply.github.com", check=False)
-    git("add", "-A", "--", os.path.relpath(DATA, REPO), "bot-state", check=False)
+    git("add", "-A", "--", os.path.relpath(DATA, REPO), check=False)
+    git("add", "-A", "--", "bot-state", check=False)
+    git("add", "-A", "--", "yeni-kamp", check=False)            # yeni kamp botunun silinen/işlenen dosyaları
     if git("diff", "--cached", "--quiet", check=False).returncode == 0:
         return
     git("commit", "-m", msg)
@@ -71,7 +73,11 @@ def commit_push(msg):
         log("  push reddedildi, rebase deneniyor:", r.stderr.strip()[:120])
         if git("pull", "--rebase", "origin", BRANCH, check=False).returncode:
             git("rebase", "--abort", check=False)
-            time.sleep(20)
+            try:        # aynı ülke dosyasını başka bot da değiştirdiyse: bizim sürüm + uzaktaki yeni kayıtlar birleştirilir
+                gitsync.resolve(git, REPO, BRANCH, log)
+            except Exception as e:
+                log("  ! birleştirme hatası:", str(e)[:200])
+                time.sleep(20)
     log("  ! push başarısız; veri diskte, sonraki turda yeniden denenecek")
 
 

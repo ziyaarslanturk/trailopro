@@ -58,3 +58,20 @@ python tests/test_robust.py  /yol/TR.json
 python tests/test_overpass_compact.py
 ```
 Gerçek Overpass ile ilk doğrulama için Actions'ta `branch=data-fix`, `only=TR` çalıştırın.
+
+## Yeni kamp botu (yeni-kamp-bot)
+Sunucu, yönetici onayından sonra `yeni-kamp/<ÜLKE>_<id>.json` yazar (`{"op":"upsert","spot":{...}}`). Bu klasörü **ayrı bir bot** işler (`python -m bot.yenibot`,
+iş akışı `.github/workflows/yeni-kamp-bot.yml`). Eski veri botuyla aynı zenginleştirmeyi yapar, farkı yalnız kullanıcı kamplarında çalışmasıdır:
+1. Kampın hangi **ülke sınırı** içinde olduğu OSM sınırlarından bulunur (Overpass `is_in`, ISO3166-1). Beyan edilen `countryCode` yalnız sınır bulunamazsa (deniz kıyısı) kullanılır.
+2. Kayıt ülke dosyasındaki standart biçime çevrilip `data/XX.json` içine eklenir (aynı id varsa güncellenir): `latitude/longitude`, 5 dilli `name` + `name_local` + `nameJson`,
+   `notes.description_i18n`, `category_ids`, `country_code`.
+3. Eski botla aynı zenginleştirme: `nearby` (yakın yerler), YAKIN ÇEVRE notu (5 dil), `facility_dist`, `data_quality`; adı genelse yerleşim adından yeni ad.
+4. İşlenen dosya `yeni-kamp/` klasöründen silinir, commit edilir.
+
+Döngü: dosya varsa işler ve **hemen** tekrar bakar; yoksa 15 dk (`POLL_S`) bekler. Klasör yok ya da boşsa hata vermez. Süre dolunca (335 dk) iş akışı kendini yeniden başlatır.
+Ülke dosyası bulunmayan, koordinatı geçersiz ya da `upsert` dışındaki dosyalar klasörde kalır. Overpass erişilemezse dosya kalır, 15 dk sonra yeniden denenir.
+Kullanıcının yazdığı ad/not çevrilmez, 5 dile de aynen yazılır.
+
+**İki bot aynı ülke dosyasını değiştirirse:** ülke dosyaları tek satır JSON olduğu için git bunları birleştiremez. `bot/gitsync.py` push reddedilince devreye girer:
+kendi sürümünü esas alır, uzaktaki yeni kayıtları (id'ye göre) ekler ve tek commit atar. Eski botun `commit_push`'u bu yüzden güncellendi.
+Testler: `python tests/test_yenibot.py`
