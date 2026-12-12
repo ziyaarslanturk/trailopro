@@ -1,0 +1,12 @@
+{
+ "op": "poi",
+ "poi": {
+  "id": "poi-693c90103357",
+  "type": "TOILET",
+  "name": "",
+  "lat": 40.87010301076804,
+  "lng": 39.13868699222803,
+  "campId": "TR:usr-9771353a",
+  "countryCode": "TR"
+ }
+}
