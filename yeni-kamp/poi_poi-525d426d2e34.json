@@ -1,0 +1,12 @@
+{
+ "op": "poi",
+ "poi": {
+  "id": "poi-525d426d2e34",
+  "type": "MARKET",
+  "name": "",
+  "lat": 40.86685845496216,
+  "lng": 39.14288330823183,
+  "campId": "TR:usr-9771353a",
+  "countryCode": "TR"
+ }
+}
