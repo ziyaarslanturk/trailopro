@@ -59,8 +59,7 @@ def classify(tags):
         sub = {"muslim": "mosque", "christian": "church", "jewish": "synagogue", "buddhist": "temple",
                "hindu": "temple", "shinto": "temple", "sikh": "temple", "taoist": "temple"}.get(rel, "worship")
         out.append(("WORSHIP", sub, "tag"))
-        if sub == "mosque" and tl != "no":
-            out.append(("TOILET", "mosque", "tag" if tl == "yes" else "assumed"))
+        # Cami asla WC olarak listelenmez (OSM'de toilets=yes yazsa bile): yalnız İBADETHANE/Cami olarak görünür.
     if a == "fuel":
         out.append(("FUEL", "fuel", "tag"))
         if tl != "no":

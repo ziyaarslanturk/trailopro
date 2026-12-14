@@ -75,3 +75,20 @@ Kullanıcının yazdığı ad/not çevrilmez, 5 dile de aynen yazılır.
 **İki bot aynı ülke dosyasını değiştirirse:** ülke dosyaları tek satır JSON olduğu için git bunları birleştiremez. `bot/gitsync.py` push reddedilince devreye girer:
 kendi sürümünü esas alır, uzaktaki yeni kayıtları (id'ye göre) ekler ve tek commit atar. Eski botun `commit_push`'u bu yüzden güncellendi.
 Testler: `python tests/test_yenibot.py`
+
+
+## Sürüm 3 değişiklikleri
+- **Yeni kamp botu üç iş türünü işler** (`yeni-kamp/`): `upsert` (yeni/değişen kamp, OSM ile zenginleştirilir), `delete` (kamp ülke
+  dosyasından silinir; kimlikteki `TR:` öneki ya da koordinattan ülke bulunur; zaten yoksa iş kapanır) ve `poi` (onaylı yakın yer).
+  Önceden yalnız `upsert` işleniyordu, `delete`/`poi` dosyaları sessizce birikiyordu. Tanınmayan/bozuk dosya klasörde kalır.
+- **Onaylı yakın yerler**: `poi` işi `onayli-poi/<ÜLKE>.json` dosyasına yazılır (haritada okunacak düz liste: id, type, sub, name,
+  lat, lng, campId) ve yarıçap içindeki TÜM kampların `nearby` listesine eklenir (tür başına en çok 3, aynı yer tekrar edilmez).
+  Sonraki OSM taramalarında da havuza katılır, silinmez.
+- **Cami asla WC değildir**: OSM sınıflandırmasında cami artık TOILET üretmez; "Cami WC" kayıtları silinir, "Cami/Mescit" adı "Cami" olur.
+- **Türkçe etiket**: ad yoksa ya da ham tür sözcüğüyse (settlement, worship, sight, peak...) Türkçe tür etiketi yazılır;
+  her `nearby` öğesine `label` (Türkçe tür etiketi) eklendi.
+- **Çevrimdışı temizlik** (`bot/cleanup.py`): fix-data her ülkeye bir kez, ağ kullanmadan uygular (TR önce); `bot-state/global.json`
+  içinde `clean` ile izlenir. `CLEAN_V` artarsa yeniden uygulanır.
+- **Hız**: kural sürümü 3 → tarama TR'den başlar (`PRIORITY`). Overpass istekleri sunucular arasında eşit dağıtılır
+  (sunucu başına en çok `ENDPOINT_SLOTS=2`), `WORKERS=10`, 429/504 yasakları kısa tutuldu, seyrek komşu karolar tek sorguda birleşir
+  (`MERGE_SPAN_DEG`, `MERGE_MAX_RECS`).

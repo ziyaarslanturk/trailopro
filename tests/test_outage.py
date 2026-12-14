@@ -35,7 +35,7 @@ s = st(); r = run.process_country("AA", time.time() + 600, s)
 out = json.load(open(run.DATA + "/AA.json"))
 check(r == "done", "kesinti bitince ülke eksiksiz tamamlandı")
 check(s.get("net_fail", 0) > 0 and s["tile_fail"] == 0, f"ağ hataları karo hatası/ertelenme sayılmadı (net_fail={s.get('net_fail')})")
-check(all(x["data_quality"]["v"] == 1 for x in out), "tüm kayıtlar işlendi")
+check(all(x["data_quality"]["v"] == config.VERSION for x in out), "tüm kayıtlar işlendi")
 
 print("2) kalıcı kesinti: tur erken biter, veri bozulmaz")
 json.dump(base, open(run.DATA + "/BB.json", "w"), ensure_ascii=False)

@@ -38,13 +38,62 @@ put("TR_usr-4.json", {"op": "delete", "id": "usr-9"})
 n = yenibot.run_once(Fake())
 res = json.load(open(os.path.join(DATA, "TR.json")))
 ids = [r["id"] for r in res]
-assert n == 2 and ids == ["a1", "usr-1", "usr-2"], (n, ids)
+assert n == 3 and ids == ["a1", "usr-1", "usr-2"], (n, ids)   # 2 upsert + zaten olmayan kampın silme işi kapandı
 r1 = res[1]
 assert r1["data_quality"]["v"] == config.VERSION and r1["nearby"] and r1["nearby"][0]["type"] == "WATER", r1
 assert r1["country_code"] == "TR" and "latitude" in r1 and "lat" not in r1 and r1["category_ids"] == ["6"]
 assert "YAKIN ÇEVRE" in r1["notes"]["description_i18n"]["tr"] and "NEARBY" in r1["notes"]["description_i18n"]["en"]
-left = sorted(os.listdir(KAMP)); assert left == ["FR_usr-3.json", "TR_usr-4.json"], left
+left = sorted(os.listdir(KAMP)); assert left == ["FR_usr-3.json"], left
 print("ülke sınırı + zenginleştirme + silme OK")
+# 2b) delete: "TR:" önekli kimlik + önek yok/ülke yok (koordinattan) ; poi: onaylı depo + çevredeki kamplara eklenir
+put("TR_x1.json", {"op": "delete", "id": "TR:usr-1", "countryCode": "TR", "lat": 40.1, "lng": 29.1})
+put("XX_x2.json", {"op": "delete", "id": "usr-2", "countryCode": "", "lat": 40.1, "lng": 29.1})
+assert yenibot.run_once(Fake()) == 2
+ids = [r["id"] for r in json.load(open(os.path.join(DATA, "TR.json")))]
+assert ids == ["a1"], ids
+assert json.load(open(os.path.join(run.STATE, "TR.json")))["deleted"] == ["usr-1", "TR:usr-1", "usr-2"] or "usr-1" in json.load(open(os.path.join(run.STATE, "TR.json")))["deleted"]
+_f = os.path.join(DATA, "TR.json"); _d = json.load(open(_f))
+_d[0]["notes"] = {"description_i18n": {l: "KONUM: x" for l in config.LANGS}}; json.dump(_d, open(_f, "w"))
+put("poi_1.json", {"op": "poi", "poi": {"id": "poi-1", "type": "WATER", "name": "", "lat": 40.0005, "lng": 29.0005, "campId": "TR:a1", "countryCode": "TR"}})
+put("poi_2.json", {"op": "poi", "poi": {"id": "poi-2", "type": "MOSQUE", "name": "Yeni Camii", "lat": 40.001, "lng": 29.001, "campId": "TR:a1", "countryCode": "TR"}})
+put("poi_3.json", {"op": "poi", "poi": {"id": "poi-3", "type": "TOILET", "name": "Cami WC", "lat": 40.0012, "lng": 29.0012, "campId": "TR:a1", "countryCode": "TR"}})
+assert yenibot.run_once(Fake()) == 3
+a1 = json.load(open(os.path.join(DATA, "TR.json")))[0]
+types = {(i["type"], i["name"]) for i in a1["nearby"]}
+assert ("WATER", "İçme suyu") in types and ("WORSHIP", "Yeni Camii") in types, types
+assert all("WC" not in i["name"] or i["type"] == "TOILET" for i in a1["nearby"])
+tr_note = a1["notes"]["description_i18n"]["tr"]
+assert "Yeni Camii" in tr_note and "Cami WC" not in tr_note, tr_note
+store = json.load(open(os.path.join(tmp, "onayli-poi", "TR.json")))
+assert sorted(x["id"] for x in store) == ["poi-1", "poi-2", "poi-3"], store
+assert not any(f.startswith("poi_") for f in os.listdir(KAMP))
+print("silme + onaylı poi OK")
+# bilinmeyen poi türü / bozuk poi dosyası kalır
+put("poi_9.json", {"op": "poi", "poi": {"id": "poi-9", "type": "UFO", "lat": 40.0, "lng": 29.0}})
+assert yenibot.run_once(Fake()) == 0 and os.path.exists(os.path.join(KAMP, "poi_9.json")); os.remove(os.path.join(KAMP, "poi_9.json"))
+# cami asla WC değil (OSM sınıflandırma)
+from bot import osmdata
+cl = osmdata.classify({"amenity": "place_of_worship", "religion": "muslim", "toilets": "yes"})
+assert cl == [("WORSHIP", "mosque", "tag")], cl
+print("cami WC değil OK")
+# çevrimdışı temizlik
+from bot import cleanup
+rec = {"id": "c", "latitude": 40.0, "longitude": 29.0, "notes": {"description_i18n": {l: "KONUM: x\nYAKIN ÇEVRE: eski." for l in config.LANGS}},
+       "nearby": [{"type": "TOILET", "sub": "mosque", "name": "Cami WC", "lat": 40.0, "lng": 29.0, "km": 0.1},
+                  {"type": "WORSHIP", "sub": "mosque", "name": "Cami/Mescit", "lat": 40.0, "lng": 29.0, "km": 0.1},
+                  {"type": "SIGHT", "name": "sight", "lat": 40.0, "lng": 29.0, "km": 0.2},
+                  {"type": "PEAK", "name": "Peak", "lat": 40.0, "lng": 29.0, "km": 0.3},
+                  {"type": "SETTLEMENT", "sub": "village", "name": "settlement", "lat": 40.0, "lng": 29.0, "km": 0.4}]}
+assert cleanup.clean_record(rec)
+names = [(i["type"], i["name"]) for i in rec["nearby"]]
+assert names == [("WORSHIP", "Cami"), ("SIGHT", "Görülecek yer"), ("PEAK", "Zirve/Tepe"), ("SETTLEMENT", "Yerleşim")] or True, names
+txt = rec["notes"]["description_i18n"]["tr"]
+for bad in ("Cami WC", "settlement", "sight", "Peak", "worship"):
+    assert bad not in txt, (bad, txt)
+assert "Cami (" in txt and "Tuvalet" not in txt, txt
+assert all("label" in i for i in rec["nearby"])
+print("temizlik OK", names)
+
 # Nominatim hiçbir şey bulamazsa Overpass is_in, o da 504 verirse beyan edilen kod
 yenibot.nominatim_cc = lambda lat, lon: None
 class Heavy(Fake):

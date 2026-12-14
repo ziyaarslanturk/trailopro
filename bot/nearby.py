@@ -1,6 +1,6 @@
 """Bir kamp noktası için gerçek koordinattan mesafe hesabı ve yakın çevre listesi."""
 from .geo import haversine_m, deg_margin
-from .i18n import item_label, pick
+from .i18n import item_label, pick, type_label
 
 # kategori: (yarıçap m, en fazla öğe)
 RULES = {
@@ -86,6 +86,7 @@ def _item(d, p, cat):
     it["_nm"] = p.get("nm") or {}                # dil -> ad (name:tr, name:en ...); kayıttan önce silinir
     it["_s"] = p["s"]                            # alt tür (adı yoksa Türkçe tür etiketi için); kayıttan önce silinir
     it["name"] = item_label(it, "tr")
+    it["label"] = type_label(it, "tr")           # Türkçe tür etiketi (Cami, Yerleşim, Görülecek yer...)
     return it
 
 
@@ -146,3 +147,27 @@ def name_candidate(b, exclude_num=None):
         meta["q"] = q[0][1]["nm"]
         meta["qpos"] = [q[0][1]["la"], q[0][1]["lo"]]
     return meta
+
+
+def add_item(nb, new):
+    """Var olan nearby listesine tek öğe ekler (onaylı POI). Kural aynı: tür başına en yakın RULES sınırı kadar,
+    aynı yer (60 m içinde ya da aynı ad 1,5 km içinde) tekrar sayılmaz. Değişirse yeni liste, değişmezse None döner."""
+    cat = new["type"]
+    rule = RULES.get(cat)
+    if not rule:
+        return None
+    r, lim = rule
+    if new["km"] * 1000 > r:
+        return None
+    same = [i for i in nb if i["type"] == cat]
+    for i in same:
+        if haversine_m(i["lat"], i["lng"], new["lat"], new["lng"]) <= MERGE_M or \
+                (_nk(i.get("name")) and _nk(i.get("name")) == _nk(new.get("name")) and
+                 haversine_m(i["lat"], i["lng"], new["lat"], new["lng"]) <= NAME_DUP_M):
+            return None
+    keep = sorted(same + [new], key=lambda i: i["km"])[:lim]
+    if new not in keep:
+        return None
+    out = [i for i in nb if i["type"] != cat] + keep
+    out.sort(key=lambda i: (i["km"], i["type"]))
+    return out

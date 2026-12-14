@@ -20,12 +20,11 @@ CAT_ORDER = ["WATER", "TOILET", "WORSHIP", "MARKET", "FUEL", "PHARMACY", "HOSPIT
              "POLICE", "SETTLEMENT", "CENTER", "BEACH", "PEAK", "SIGHT"]
 
 SUB = {
-    "mosque":    {"tr": "Cami/Mescit", "en": "Mosque", "de": "Moschee", "ru": "Мечеть", "ar": "مسجد"},
+    "mosque":    {"tr": "Cami", "en": "Mosque", "de": "Moschee", "ru": "Мечеть", "ar": "مسجد"},
     "church":    {"tr": "Kilise", "en": "Church", "de": "Kirche", "ru": "Церковь", "ar": "كنيسة"},
     "synagogue": {"tr": "Sinagog", "en": "Synagogue", "de": "Synagoge", "ru": "Синагога", "ar": "كنيس"},
     "temple":    {"tr": "Tapınak", "en": "Temple", "de": "Tempel", "ru": "Храм", "ar": "معبد"},
     "worship":   CAT["WORSHIP"],
-    "mosque_wc": {"tr": "Cami WC", "en": "Mosque toilet", "de": "Moschee-WC", "ru": "Туалет мечети", "ar": "دورة مياه المسجد"},
     "fuel_wc":   {"tr": "Akaryakıt WC", "en": "Fuel station toilet", "de": "Tankstellen-WC", "ru": "Туалет АЗС", "ar": "دورة مياه محطة الوقود"},
     "spring":    {"tr": "Kaynak", "en": "Spring", "de": "Quelle", "ru": "Родник", "ar": "ينبوع"},
     "tap":       {"tr": "Su musluğu", "en": "Water tap", "de": "Wasserhahn", "ru": "Водопроводный кран", "ar": "صنبور"},
@@ -58,7 +57,7 @@ EXTRA_GENERIC = {
     "sight", "sights", "settlement", "settlements", "peak", "hill", "beach", "village", "hamlet", "town", "city",
     "water", "drinking water", "tap", "spring", "fountain", "shop", "store", "market", "fuel", "gas station",
     "pharmacy", "hospital", "clinic", "police", "mosque", "church", "temple", "viewpoint", "attraction",
-    "museum", "ruins", "castle", "monument", "unnamed", "no name", "noname", "none", "null", "n/a",
+    "museum", "ruins", "castle", "monument", "cami/mescit", "cami wc", "camii wc", "mosque toilet", "mosque_wc", "worship", "unnamed", "no name", "noname", "none", "null", "n/a",
 }
 
 DIRS = {
@@ -125,11 +124,21 @@ def item_label(it, lang):
     sub = it.get("sub") or it.get("_s")
     nm = it.get("_nm")
     name = (pick(nm, lang) if isinstance(nm, dict) and nm else it.get("_n", it.get("name"))) or ""
-    key = (sub + "_wc") if (cat == "TOILET" and sub in ("mosque", "fuel")) else (sub if sub in SUB else None)
+    key = (sub + "_wc") if (cat == "TOILET" and sub == "fuel") else (sub if sub in SUB else None)
     fallback = (SUB[key] if key else CAT[cat])[lang]
-    if cat == "TOILET" and key in ("mosque_wc", "fuel_wc"):
+    if cat == "TOILET" and key == "fuel_wc":
         return f"{fallback} – {name}" if name and not is_generic_label(name) else fallback
     return fallback if is_generic_label(name) else name
+
+
+def type_label(it, lang="tr"):
+    """Öğenin tür etiketi (Cami, İbadethane, Yerleşim, Görülecek yer, Zirve...). Ham İngilizce tür adı asla dönmez."""
+    cat, sub = it.get("type"), it.get("sub") or it.get("_s")
+    if cat == "TOILET" and sub == "fuel":
+        return SUB["fuel_wc"][lang]
+    if sub in SUB and not (cat == "TOILET" and sub == "mosque"):
+        return SUB[sub][lang]
+    return CAT.get(cat, CAT["SIGHT"])[lang]
 
 
 def nearby_line(nb, lang):

@@ -9,6 +9,8 @@ from . import config
 
 _lock = threading.Lock()
 _ban = {}           # url -> bu zamana kadar kullanma
+_inflight = {}      # url -> şu an süren istek sayısı
+_slots = {}         # url -> eşzamanlı istek kapısı (sunucu başına config.ENDPOINT_SLOTS): 429 yememek için
 
 
 class OverpassError(Exception):
@@ -24,15 +26,23 @@ class OverpassDown(OverpassError):
 
 
 def _pick(offset):
+    """Yasaklı olmayan sunucular arasında en az meşgul olanı seçer (hepsi eşit yüklenir = en yüksek hız)."""
     urls = config.ENDPOINTS
     now = time.time()
     with _lock:
-        for k in range(len(urls)):
-            u = urls[(offset + k) % len(urls)]
-            if _ban.get(u, 0) <= now:
-                return u, 0.0
+        ok = [(_inflight.get(u, 0), (k - offset) % len(urls), u) for k, u in enumerate(urls) if _ban.get(u, 0) <= now]
+        if ok:
+            return min(ok)[2], 0.0
         u = min(urls, key=lambda x: _ban.get(x, 0))
         return u, max(0.0, _ban[u] - now)
+
+
+def _slot(url):
+    with _lock:
+        sem = _slots.get(url)
+        if sem is None:
+            sem = _slots[url] = threading.BoundedSemaphore(max(1, config.ENDPOINT_SLOTS))
+    return sem
 
 
 def _ban_for(url, secs):
@@ -44,6 +54,7 @@ class Overpass:
     def __init__(self, offset=0, log=print, max_attempts=10):
         self.s = requests.Session()
         self.s.headers["User-Agent"] = config.USER_AGENT
+        self.s.headers["Accept-Encoding"] = "gzip"
         self.offset = offset
         self.log = log
         self.max_attempts = max_attempts
@@ -63,8 +74,12 @@ class Overpass:
             if wait:
                 time.sleep(wait)
                 self._check()
+            sem = _slot(url)
+            with _lock:
+                _inflight[url] = _inflight.get(url, 0) + 1
             try:
-                r = self.s.post(url, data={"data": ql}, timeout=(15, config.QUERY_TIMEOUT_S + 15))
+                with sem:
+                    r = self.s.post(url, data={"data": ql}, timeout=(15, config.QUERY_TIMEOUT_S + 15))
                 if r.status_code == 200:
                     j = r.json()
                     remark = (j.get("remark") or "").lower()
@@ -78,9 +93,9 @@ class Overpass:
                     n504 += 1
                     if n504 >= 2:                      # sunucu iki kez zaman aşımına uğradı: sorgu büyük
                         raise QueryTooHeavy("504 x2")
-                    _ban_for(url, 30)
+                    _ban_for(url, 10)
                 elif r.status_code == 429:
-                    _ban_for(url, max(float(r.headers.get("Retry-After", 0) or 0), 60))
+                    _ban_for(url, min(max(float(r.headers.get("Retry-After", 0) or 0), 20), 120))   # kısa ban: sınır açılınca hemen devam
                 else:
                     _ban_for(url, 90)
             except OverpassError:
@@ -90,7 +105,10 @@ class Overpass:
                 last = f"{host}: {type(e).__name__}: {str(getattr(e, 'args', [''])[0])[-260:]}"
                 self.log("  . bağlantı hatası", last)
                 _ban_for(url, 1800)
-            time.sleep(random.random() * 2)
+            finally:
+                with _lock:
+                    _inflight[url] = max(0, _inflight.get(url, 1) - 1)
+            time.sleep(random.random() * 0.5)
         raise OverpassError(f"başarısız: {last}")
 
 

@@ -8,7 +8,7 @@ base = list({r["id"]: r for r in _s}.values())          # id'ler tekil
 
 tmp = tempfile.mkdtemp()
 os.environ["REPO_DIR"] = tmp
-from bot import run, osmdata
+from bot import run, osmdata, config
 from bot.overpass import OverpassError
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_offline_fake as fk
@@ -83,7 +83,7 @@ check(len(out) == len(base) and [x["id"] for x in out] == [x["id"] for x in base
 print("   ertelenen kayıt:", st["pending"], "| işlenmemiş:", sum(1 for x in out if x.get("data_quality", {}).get("v") != 1))
 st = stats(); r = run.process_country("FF", time.time() + 600, st)      # yeni geçiş (hatasız)
 out = json.load(open(run.DATA + "/FF.json"))
-check(r == "done" and all(x.get("data_quality", {}).get("v") == 1 for x in out), "ertelenen kayıtlar bir sonraki geçişte eksiksiz işlendi")
+check(r == "done" and all(x.get("data_quality", {}).get("v") == config.VERSION for x in out), "ertelenen kayıtlar bir sonraki geçişte eksiksiz işlendi")
 
 # 3) süre dolumu: hiçbir şey bozulmadan 'partial'
 print("3) süre dolumu")

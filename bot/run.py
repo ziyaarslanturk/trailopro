@@ -12,7 +12,7 @@ import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 
-from . import config, gitsync, nearby as nb_mod, notes
+from . import config, gitsync, nearby as nb_mod, notes, poistore
 from .compact import write_country
 from .geo import valid_coord, deg_margin
 from .naming import apply_name, final_names, is_generic
@@ -62,6 +62,7 @@ def commit_push(msg):
     git("add", "-A", "--", os.path.relpath(DATA, REPO), check=False)
     git("add", "-A", "--", "bot-state", check=False)
     git("add", "-A", "--", "yeni-kamp", check=False)            # yeni kamp botunun silinen/işlenen dosyaları
+    git("add", "-A", "--", config.POI_DIR, check=False)         # bot onaylı yakın yerler (harita)
     if git("diff", "--cached", "--quiet", check=False).returncode == 0:
         return
     git("commit", "-m", msg)
@@ -123,7 +124,8 @@ def fix_record(rec, pois, side, cc):
         rec["data_quality"] = dq
         return
     rid = str(rec.get("id", ""))
-    b = nb_mod.scan(lat, lon, pois)
+    extra = poistore.approved_pois(cc)           # bot onaylı yakın yerler her taramada havuza katılır
+    b = nb_mod.scan(lat, lon, pois + extra if extra else pois)
     nb = nb_mod.build_nearby(b)
     rec["nearby"] = nb
     notes.update_notes(rec, nb)
@@ -223,7 +225,23 @@ def process_country(cc, deadline, stats):
         lk = (math.floor(r["latitude"] / 0.2), math.floor(r["longitude"] / 0.2))
         wide_groups.setdefault(wk, {}).setdefault(lk, []).append(r)
         wide_recs.setdefault(wk, []).append(r)
-    tiles = [(wk, lk, recs) for wk in sorted(wide_groups) for lk, recs in sorted(wide_groups[wk].items())]
+    tiles = []
+    for wk in sorted(wide_groups):            # seyrek komşu karolar tek sorguda birleşir: daha az istek = daha hızlı
+        cur = None
+        for lk, recs in sorted(wide_groups[wk].items()):
+            if cur:
+                lats = [k[0] for k in cur["lks"]] + [lk[0]]
+                lons = [k[1] for k in cur["lks"]] + [lk[1]]
+                if ((max(lats) - min(lats) + 1) * 0.2 <= config.MERGE_SPAN_DEG
+                        and (max(lons) - min(lons) + 1) * 0.2 <= config.MERGE_SPAN_DEG
+                        and len(cur["recs"]) + len(recs) <= config.MERGE_MAX_RECS):
+                    cur["lks"].append(lk)
+                    cur["recs"] = cur["recs"] + recs
+                    continue
+                tiles.append((wk, cur["lks"][0], cur["recs"]))
+            cur = {"lks": [lk], "recs": list(recs)}
+        if cur:
+            tiles.append((wk, cur["lks"][0], cur["recs"]))
     total = len(tiles)
     left = collections.Counter(wk for wk, _, _ in tiles)
     wide_cache, wlocks = {}, {wk: threading.Lock() for wk in wide_groups}
@@ -332,6 +350,40 @@ def process_country(cc, deadline, stats):
     return "done" if complete else "partial"
 
 
+def cleanup_all(files, g, gpath, deadline):
+    """Ağsız temizlik (bot/cleanup.py): her ülkeye bir kez, TR önce. Tarama beklemeden yanlış etiketleri kaldırır."""
+    from .cleanup import clean_country
+    cl = g.setdefault("clean", {})
+    order = sorted(files, key=lambda c: (config.PRIORITY.index(c) if c in config.PRIORITY else len(config.PRIORITY), c))
+    todo = [c for c in order if cl.get(c) != config.CLEAN_V]
+    if not todo:
+        return
+    log(f"temizlik: {len(todo)} ülke")
+    last, since = time.time(), 0
+    for cc in todo:
+        if time.time() > deadline - 600:
+            break
+        path = os.path.join(DATA, f"{cc}.json")
+        try:
+            data = jload(path, None)
+            if isinstance(data, list):
+                n = clean_country(data)
+                if n:
+                    write_country(path, data, log=log)
+                    log(f"{cc}: temizlik {n} kayıt")
+                    since += 1
+            cl[cc] = config.CLEAN_V
+        except Exception:
+            log(f"{cc}: temizlik HATA\n" + traceback.format_exc(limit=3))
+            continue
+        if since >= 15 or (since and time.time() - last > 900):
+            jsave(gpath, g)
+            commit_push(f"bot: temizlik (Cami WC, etiketler) {len(cl)}/{len(order)}")
+            last, since = time.time(), 0
+    jsave(gpath, g)
+    commit_push(f"bot: temizlik tamam {len(cl)}/{len(order)}")
+
+
 def write_status(g, cc, stats):
     done = len(g.get("done", {}))
     lines = ["# Bot durumu", "", f"- Güncelleme: {dt.datetime.utcnow():%Y-%m-%d %H:%M} UTC",
@@ -376,7 +428,9 @@ def main():
                 return False
             age = (dt.date.today() - dt.date.fromisoformat(e["d"])).days
             return age < (3 if e.get("p") else config.REFRESH_DAYS)   # ertelenen kayıt varsa 3 gün sonra tekrar
+        cleanup_all(files, g, gpath, deadline)
         queue = [c for c in files if not fresh(c)]
+        queue.sort(key=lambda c: (config.PRIORITY.index(c) if c in config.PRIORITY else len(config.PRIORITY), c))   # önce TR
         log(f"{len(files)} ülke dosyası, sırada {len(queue)}")
         if not queue:
             set_output(False)
