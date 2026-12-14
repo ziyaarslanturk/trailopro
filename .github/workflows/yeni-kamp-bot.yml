@@ -52,7 +52,7 @@ jobs:
         working-directory: code
         env:
           REPO_DIR: ${{ github.workspace }}/repo
-          RUN_BUDGET_MIN: "335"
+          RUN_BUDGET_MIN: "3"
         run: python -m bot.yenibot
 
       - name: Kendini yeniden başlat
