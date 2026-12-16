@@ -1,0 +1,12 @@
+{
+ "op": "poi",
+ "poi": {
+  "id": "poi-90927b544730",
+  "type": "WORSHIP",
+  "name": "",
+  "lat": 40.500485764766545,
+  "lng": 30.582469068467613,
+  "campId": "TR:usr-62c0a7c7",
+  "countryCode": "TR"
+ }
+}
