@@ -92,3 +92,7 @@ Testler: `python tests/test_yenibot.py`
 - **Hız**: kural sürümü 3 → tarama TR'den başlar (`PRIORITY`). Overpass istekleri sunucular arasında eşit dağıtılır
   (sunucu başına en çok `ENDPOINT_SLOTS=2`), `WORKERS=10`, 429/504 yasakları kısa tutuldu, seyrek komşu karolar tek sorguda birleşir
   (`MERGE_SPAN_DEG`, `MERGE_MAX_RECS`).
+
+## IPv4 zorlaması ve ağsız ülke yedeği
+- `bot/__init__.py`: GitHub Actions'ta IPv6 çıkışı olmadığı için ("Network is unreachable") tüm istekler IPv4'e zorlanır.
+- `bot/geoindex.py`: Nominatim/Overpass ülkeyi bulamazsa `data/*.json` içindeki en yakın kampın (≤150 km, `GEOINDEX_MAX_KM`) dosyası kullanılır; dizin `bot-state/geoindex.json`'da önbelleklenir. Ülke bulunamazsa log'a nedeni yazılır.
