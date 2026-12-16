@@ -83,20 +83,29 @@ def overpass_codes(client, lat, lon):
 
 def locate(client, spot):
     """Kampın bulunduğu ülkenin kodu (data/<KOD>.json olan); bulunamazsa None.
-    Sıra: Nominatim sınırı -> Overpass is_in sınırı -> beyan edilen countryCode (yalnız sınır hiç bulunamazsa)."""
+    Sıra: Beyan edilen ülke -> Nominatim sınırı -> Overpass is_in sınırı -> Türkiye koordinat kutusu fallback."""
     lat = spot.get("latitude", spot.get("lat"))
     lon = spot.get("longitude", spot.get("lng"))
     if not valid_coord(lat, lon):
         return None
     has = lambda c: len(c) == 2 and c.isalpha() and os.path.exists(os.path.join(run.DATA, c + ".json"))
-    cc = nominatim_cc(lat, lon)
-    if cc:
-        return cc if has(cc) else None
-    codes = [c for c in overpass_codes(client, lat, lon) if len(c) == 2 and c.isalpha()]
-    if codes:
-        return next((c for c in codes if has(c)), None)
     hint = str(spot.get("countryCode") or spot.get("country_code") or "").upper()
-    return hint if has(hint) else None
+    if has(hint):
+        return hint
+    cc = nominatim_cc(lat, lon)
+    if cc and has(cc):
+        return cc
+    codes = [c for c in overpass_codes(client, lat, lon) if len(c) == 2 and c.isalpha()]
+    for c in codes:
+        if has(c):
+            return c
+    try:
+        flat, flon = float(lat), float(lon)
+        if 35.5 <= flat <= 42.5 and 25.5 <= flon <= 44.8 and has("TR"):
+            return "TR"
+    except Exception:
+        pass
+    return None
 
 
 def enrich_payload(client, rec):
