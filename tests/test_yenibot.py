@@ -101,7 +101,8 @@ class Heavy(Fake):
         if "is_in(" in ql: raise yenibot.OverpassError("504 x2")
         return super().query(ql)
 assert yenibot.locate(Heavy(), {"lat": 41.0, "lng": 28.0, "countryCode": "TR"}) == "TR"
-assert yenibot.locate(Heavy(), {"lat": 41.0, "lng": 28.0, "countryCode": ""}) is None
+assert yenibot.locate(Heavy(), {"lat": 41.0, "lng": 28.0, "countryCode": ""}) == "TR"   # ağsız yedek: en yakın kampın dosyası
+assert yenibot.locate(Heavy(), {"lat": -40.0, "lng": -30.0, "countryCode": ""}) is None  # 150 km içinde kamp yok
 assert yenibot.locate(Fake(), {"lat": 40.1, "lng": 29.1, "countryCode": ""}) == "TR"   # Overpass yedeği
 print("ülke bulma yedekleri OK")
 
