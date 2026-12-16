@@ -1,0 +1,12 @@
+{
+ "op": "poi",
+ "poi": {
+  "id": "poi-a02a187671ac",
+  "type": "WORSHIP",
+  "name": "Camii",
+  "lat": 40.870139519673316,
+  "lng": 39.13870945572853,
+  "campId": "TR:usr-a56d8f77",
+  "countryCode": "TR"
+ }
+}
