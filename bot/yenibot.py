@@ -17,7 +17,7 @@ import traceback
 
 import requests
 
-from . import config, gitsync, poistore, run, yenikamp
+from . import config, geoindex, gitsync, poistore, run, yenikamp
 from .compact import write_country
 from .geo import valid_coord
 from .osmdata import local_ql, parse, wide_ql
@@ -83,28 +83,33 @@ def overpass_codes(client, lat, lon):
 
 def locate(client, spot):
     """Kampın bulunduğu ülkenin kodu (data/<KOD>.json olan); bulunamazsa None.
-    Sıra: Beyan edilen ülke -> Nominatim sınırı -> Overpass is_in sınırı -> Türkiye koordinat kutusu fallback."""
+    Sıra: Nominatim sınırı -> Overpass is_in sınırı -> beyan edilen countryCode (yalnız sınır hiç bulunamazsa)."""
     lat = spot.get("latitude", spot.get("lat"))
     lon = spot.get("longitude", spot.get("lng"))
     if not valid_coord(lat, lon):
         return None
     has = lambda c: len(c) == 2 and c.isalpha() and os.path.exists(os.path.join(run.DATA, c + ".json"))
-    hint = str(spot.get("countryCode") or spot.get("country_code") or "").upper()
-    if has(hint):
-        return hint
     cc = nominatim_cc(lat, lon)
     if cc and has(cc):
         return cc
-    codes = [c for c in overpass_codes(client, lat, lon) if len(c) == 2 and c.isalpha()]
-    for c in codes:
-        if has(c):
-            return c
-    try:
-        flat, flon = float(lat), float(lon)
-        if 35.5 <= flat <= 42.5 and 25.5 <= flon <= 44.8 and has("TR"):
-            return "TR"
-    except Exception:
-        pass
+    if not cc:
+        try:
+            codes = [c for c in overpass_codes(client, lat, lon) if len(c) == 2 and c.isalpha()]
+        except OverpassDown:
+            codes = []
+        found = next((c for c in codes if has(c)), None)
+        if found:
+            return found
+        if codes:
+            cc = codes[0]
+    hint = str(spot.get("countryCode") or spot.get("country_code") or "").upper()
+    if has(hint):
+        return hint
+    near = geoindex.nearest_file(float(lat), float(lon), cc or None)   # ağ sorguları başarısız / dosya adı ülke kodundan farklı (US_WEST)
+    if near and os.path.exists(os.path.join(run.DATA, near + ".json")):
+        log(f"  ülke ağdan bulunamadı, en yakın kamp dosyasından: {near}")
+        return near
+    log(f"  ülke bulunamadı ({lat},{lon}); Nominatim={cc!r}, ipucu={hint!r}")
     return None
 
 
@@ -271,7 +276,7 @@ def run_once(client):
         idx = {r.get("id"): i for i, r in enumerate(data) if isinstance(r, dict)}
         for path, spot in items:
             rec = yenikamp.to_record(spot)
-            rec["country_code"] = cc
+            rec["country_code"] = cc[:2]
             if not valid_coord(rec.get("latitude"), rec.get("longitude")):
                 log(f"  geçersiz koordinat, dosya kaldı: {os.path.basename(path)}")
                 continue
