@@ -232,18 +232,13 @@ def do_poi(client, job, states, free):
 
 
 def run_once(client):
-    """Bir tur. -> ilerleme (işlenip klasörden silinen dosya sayısı). Sıra: delete -> upsert -> poi."""
+    """Bir tur. -> ilerleme (işlenip klasörden silinen dosya sayısı). Sıra: upsert -> poi -> delete."""
     ops = read_ops()
     if not ops:
         return 0
     states, free, progress = _State(), [], 0
     for path, job in ops:
         job["_path"] = path
-    try:
-        for path, job in [o for o in ops if o[1]["op"] == "delete"]:
-            do_delete(client, job, states, free)
-    except OverpassDown as e:
-        log("  Overpass erişilemiyor, silme işleri sonra denenecek:", str(e)[:120])
     by_cc, down = {}, False
     for path, job in [o for o in ops if o[1]["op"] == "upsert"]:
         spot = job.get("spot")
@@ -300,6 +295,11 @@ def run_once(client):
             do_poi(client, job, states, free)
     except OverpassDown as e:
         log("  Overpass erişilemiyor, poi işleri sonra denenecek:", str(e)[:120])
+    try:
+        for path, job in [o for o in ops if o[1]["op"] == "delete"]:
+            do_delete(client, job, states, free)
+    except OverpassDown as e:
+        log("  Overpass erişilemiyor, silme işleri sonra denenecek:", str(e)[:120])
     msgs = []
     for cc, st in sorted(states.c.items()):
         if not st:
