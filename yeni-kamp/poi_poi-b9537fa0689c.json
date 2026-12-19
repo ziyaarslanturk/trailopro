@@ -1,0 +1,12 @@
+{
+ "op": "poi",
+ "poi": {
+  "id": "poi-b9537fa0689c",
+  "type": "WATER",
+  "name": "Çeşme",
+  "lat": 40.52224502954956,
+  "lng": 30.8772686496377,
+  "campId": "usr-a8a6d2c3",
+  "countryCode": ""
+ }
+}
