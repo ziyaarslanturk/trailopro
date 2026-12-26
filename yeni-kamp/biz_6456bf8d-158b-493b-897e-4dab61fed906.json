@@ -1,0 +1,18 @@
+{
+ "op": "biz_upsert",
+ "business": {
+  "id": "6456bf8d-158b-493b-897e-4dab61fed906",
+  "kind": "service",
+  "name": "123",
+  "phone": "+1234567890",
+  "hours": "1",
+  "desc": "soqown 19ck2 ql1noqmx",
+  "lat": 40.82863898090516,
+  "lng": 29.392233788967133,
+  "images": [
+   "https://raw.githubusercontent.com/ziyaarslanturk/trailopro/main/isletme-foto/6456bf8d-158b-493b-897e-4dab61fed906/412d0edf96769e3617e959db8b71ebe4ef1d4df6.jpg"
+  ],
+  "createdAt": 1798304633571,
+  "countryCode": "TR"
+ }
+}
