@@ -1,21 +1,14 @@
 """Yeni kamp botu: yeni-kamp/ klasöründeki işleri işler: upsert (yeni/değişen kamp), delete (kamp silme),
-poi (onaylı yakın yer: onayli-poi/ + çevredeki kampların nearby listesi).
+poi (onaylı yakın yer: onayli-poi/ + çevredeki kampların nearby listesi), biz_upsert (işletme), biz_delete (işletme).
 
-Kullanıcı kamplarını işler.
-
-Her kayıt için: (1) hangi ülke sınırları içinde olduğu OSM sınırlarından (Overpass is_in, ISO3166-1) bulunur,
-(2) onaylı ülke dosyasına (data/XX.json) standart biçimde eklenir, (3) eski veri botuyla AYNI zenginleştirmeden geçer
-(yakın yerler, YAKIN ÇEVRE notu 5 dilde, facility_dist, data_quality, genel adlara yerleşim adı), (4) dosya klasörden silinir.
-
-Döngü: dosya varsa işler ve HEMEN tekrar bakar; yoksa (klasör olmasa ya da boş olsa bile hata vermez) 15 dk bekler.
-Çalıştırma: python -m bot.yenibot     Süre dolunca (RUN_BUDGET_MIN) iş akışı kendini yeniden başlatır.
+Kullanıcı kamplarını ve işletmelerini işler.
 """
 import os
 import signal
 import time
 import traceback
-
 import requests
+import json
 
 from . import config, geoindex, gitsync, poistore, run, yenikamp
 from .compact import write_country
@@ -82,8 +75,7 @@ def overpass_codes(client, lat, lon):
 
 
 def locate(client, spot):
-    """Kampın bulunduğu ülkenin kodu (data/<KOD>.json olan); bulunamazsa None.
-    Sıra: Nominatim sınırı -> Overpass is_in sınırı -> beyan edilen countryCode (yalnız sınır hiç bulunamazsa)."""
+    """Kampın/İşletmenin bulunduğu ülkenin kodu (data/<KOD>.json olan); bulunamazsa None."""
     lat = spot.get("latitude", spot.get("lat"))
     lon = spot.get("longitude", spot.get("lng"))
     if not valid_coord(lat, lon):
@@ -107,7 +99,7 @@ def locate(client, spot):
         return hint
     near = geoindex.nearest_file(float(lat), float(lon), cc or None)   # ağ sorguları başarısız / dosya adı ülke kodundan farklı (US_WEST)
     if near and os.path.exists(os.path.join(run.DATA, near + ".json")):
-        log(f"  ülke ağdan bulunamadı, en yakın kamp dosyasından: {near}")
+        log(f"  ülke ağdan bulunamadı, en yakın dosyadan: {near}")
         return near
     log(f"  ülke bulunamadı ({lat},{lon}); Nominatim={cc!r}, ipucu={hint!r}")
     return None
@@ -120,7 +112,7 @@ def enrich_payload(client, rec):
 
 
 def read_ops():
-    """-> [(dosya_yolu, iş)] : upsert / delete / poi. Bozuk dosya ve tanınmayan işler olduğu gibi bırakılır."""
+    """-> [(dosya_yolu, iş)] : upsert / delete / poi / biz_upsert / biz_delete. Bozuk dosya ve tanınmayan işler olduğu gibi bırakılır."""
     d = os.path.join(run.REPO, yenikamp.DIR_NAME)
     if not os.path.isdir(d):
         return []
@@ -130,7 +122,7 @@ def read_ops():
             continue
         path = os.path.join(d, fn)
         job = run.jload(path, None)
-        if isinstance(job, dict) and job.get("op") in ("upsert", "delete", "poi"):
+        if isinstance(job, dict) and job.get("op") in ("upsert", "delete", "poi", "biz_upsert", "biz_delete"):
             out.append((path, job))
     return out
 
@@ -158,14 +150,29 @@ class _State:
     def get(self, cc):
         if cc not in self.c:
             data = run.jload(os.path.join(run.DATA, f"{cc}.json"), None)
-            if not isinstance(data, list):
-                log(f"{cc}: kamp listesi değil, atlandı")
+
+            # İşletmelerin de eklenebileceği yapı (liste veya dict)
+            is_flat = isinstance(data, list)
+            if not is_flat and not isinstance(data, dict):
+                log(f"{cc}: kamp listesi veya obje değil, atlandı")
                 self.c[cc] = None
             else:
+                spots = []
+                businesses = []
+                wrapper = False
+
+                if is_flat:
+                    spots = data
+                else:
+                    spots_key = next((k for k in ("spots", "campsites", "data", "sites") if isinstance(data.get(k), list)), "spots")
+                    spots = data.get(spots_key, [])
+                    businesses = data.get("businesses", []) if isinstance(data.get("businesses"), list) else []
+                    wrapper = data
+
                 side = run.jload(os.path.join(run.STATE, f"{cc}.json"), {})
                 for k, v in (("names", {}), ("fails", {}), ("deferred", [])):
                     side.setdefault(k, v)
-                self.c[cc] = {"data": data, "side": side, "dirty": False, "names": False, "paths": []}
+                self.c[cc] = {"data": spots, "biz": businesses, "wrapper": wrapper, "side": side, "dirty": False, "names": False, "paths": []}
         return self.c[cc]
 
 
@@ -245,8 +252,36 @@ def do_poi(client, job, states, free):
     return True
 
 
+def _save_state(cc, st):
+    """Dosyayı kaydeder. İşletmeler varsa uygun formata dönüştürür."""
+    wrapper = st["wrapper"]
+    spots = st["data"]
+    businesses = st["biz"]
+
+    if wrapper is False and not businesses:
+        out = spots
+    else:
+        out = wrapper if wrapper is not False else {}
+        spots_key = next((k for k in ("spots", "campsites", "data", "sites") if isinstance(out.get(k), list)), "spots")
+        out[spots_key] = spots
+        if businesses or "businesses" in out:
+            out["businesses"] = businesses
+
+    p = os.path.join(run.DATA, f"{cc}.json")
+    if not os.path.exists(p) and os.path.exists(os.path.join(run.DATA, f"{cc}.json.gz")):
+        p = os.path.join(run.DATA, f"{cc}.json.gz")
+        import gzip
+        op = gzip.open
+    else:
+        op = open
+
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with op(p, "wt", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False)
+
+
 def run_once(client):
-    """Bir tur. -> ilerleme (işlenip klasörden silinen dosya sayısı). Sıra: upsert -> poi -> delete."""
+    """Bir tur. -> ilerleme (işlenip klasörden silinen dosya sayısı). Sıra: upsert -> poi -> delete -> biz_*."""
     ops = read_ops()
     if not ops:
         return 0
@@ -268,6 +303,7 @@ def run_once(client):
             log(f"  ülke dosyası bulunamadı, dosya kaldı: {os.path.basename(path)}")
             continue
         by_cc.setdefault(cc, []).append((path, spot))
+
     for cc, items in sorted(by_cc.items()):
         st = states.get(cc)
         if not st:
@@ -304,34 +340,112 @@ def run_once(client):
                     log(f"  ! kayıt {rec['id']} zenginleştirme hatası:\n" + traceback.format_exc(limit=3))
             st["paths"].append(path)
             st["dirty"] = st["names"] = True
+
     try:
         for path, job in [o for o in ops if o[1]["op"] == "poi"]:
             do_poi(client, job, states, free)
     except OverpassDown as e:
         log("  Overpass erişilemiyor, poi işleri sonra denenecek:", str(e)[:120])
+
     try:
         for path, job in [o for o in ops if o[1]["op"] == "delete"]:
             do_delete(client, job, states, free)
     except OverpassDown as e:
         log("  Overpass erişilemiyor, silme işleri sonra denenecek:", str(e)[:120])
+
+    # --- İŞLETMELER (biz_upsert, biz_delete) ---
+    def remove_biz_from_others(biz_id, keep_cc=None):
+        for acc, ast in states.c.items():
+            if not ast or (keep_cc and acc == keep_cc):
+                continue
+            keep = [x for x in ast["biz"] if x.get("id") != biz_id]
+            if len(keep) != len(ast["biz"]):
+                ast["biz"][:] = keep
+                ast["dirty"] = True
+                log(f"  eski işletme kaydı silindi {biz_id} <- {acc}")
+
+    for path, job in [o for o in ops if o[1]["op"] == "biz_upsert"]:
+        b = job.get("business")
+        if not b or not b.get("id"):
+            continue
+        try:
+            cc = locate(client, b)
+        except OverpassDown as e:
+            log("  Overpass erişilemiyor (işletme), sonra denenecek:", str(e)[:120])
+            continue
+        if not cc:
+            log(f"  ülke dosyası bulunamadı (işletme), dosya kaldı: {os.path.basename(path)}")
+            continue
+        st = states.get(cc)
+        if not st:
+            continue
+        biz = st["biz"]
+        i = next((k for k, x in enumerate(biz) if x.get("id") == b.get("id")), None)
+        if i is None:
+            biz.append(b)
+        else:
+            biz[i] = b
+        remove_biz_from_others(b.get("id"), keep_cc=cc)
+        st["paths"].append(path)
+        st["dirty"] = True
+
+    for path, job in [o for o in ops if o[1]["op"] == "biz_delete"]:
+        bid = job.get("id")
+        cc = job.get("countryCode")
+        found = False
+        if cc and _cc_ok(cc):
+            st = states.get(_cc_ok(cc))
+            if st:
+                keep = [x for x in st["biz"] if x.get("id") != bid]
+                if len(keep) != len(st["biz"]):
+                    st["biz"][:] = keep
+                    st["dirty"] = True
+                    found = True
+        if not found:
+            for acc, ast in states.c.items():
+                if not ast: continue
+                keep = [x for x in ast["biz"] if x.get("id") != bid]
+                if len(keep) != len(ast["biz"]):
+                    ast["biz"][:] = keep
+                    ast["dirty"] = True
+                    found = True
+        free.append(path)  # Bulunsa da bulunmasa da sil (zaten yoksa isimsiz silme başarılıdır)
+
     msgs = []
+    index_updated = False
     for cc, st in sorted(states.c.items()):
         if not st:
             continue
         if st["dirty"]:
             if st["names"]:
                 run.finalize_names(st["data"], st["side"], cc)
-            write_country(os.path.join(run.DATA, f"{cc}.json"), st["data"], log=log)
+            _save_state(cc, st)
+            index_updated = True
             run.jsave(os.path.join(run.STATE, f"{cc}.json"), st["side"])
         for p in st["paths"]:
             os.remove(p)
         progress += len(st["paths"])
         if st["paths"]:
             msgs.append(f"{cc} {len(st['paths'])}")
+
     for p in free:
         if os.path.exists(p):
             os.remove(p)
             progress += 1
+
+    if index_updated:
+        idx_path = os.path.join(run.DATA, "index.json")
+        if os.path.exists(idx_path):
+            try:
+                with open(idx_path, "r", encoding="utf-8") as f:
+                    idx_data = json.load(f)
+                if "version" in idx_data and isinstance(idx_data["version"], int):
+                    idx_data["version"] += 1
+                    with open(idx_path, "w", encoding="utf-8") as f:
+                        json.dump(idx_data, f, ensure_ascii=False)
+            except Exception as e:
+                log("index.json hatasi:", str(e))
+
     if progress:
         log("işlendi:", ", ".join(msgs) or "-")
         run.commit_push(f"yeni-kamp: {progress} iş işlendi ({', '.join(msgs)})")
