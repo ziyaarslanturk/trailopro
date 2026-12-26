@@ -1,18 +1,5 @@
 {
- "op": "biz_upsert",
- "business": {
-  "id": "086c7e7a-fd07-486d-b29c-e307f17a6adb",
-  "kind": "gear",
-  "name": "Ekipman Satışı Deneme",
-  "phone": "+904512345489",
-  "hours": "",
-  "desc": "Satış deneme",
-  "lat": 40.820829094527994,
-  "lng": 29.38217047601938,
-  "images": [
-   "https://raw.githubusercontent.com/ziyaarslanturk/trailopro/main/isletme-foto/086c7e7a-fd07-486d-b29c-e307f17a6adb/05d5294af15aab68ade170e20e10772d18d42c83.jpg"
-  ],
-  "createdAt": 1798302248628,
-  "countryCode": "TR"
- }
+ "op": "biz_delete",
+ "id": "086c7e7a-fd07-486d-b29c-e307f17a6adb",
+ "countryCode": "TR"
 }
