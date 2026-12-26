@@ -1,18 +1,5 @@
 {
- "op": "biz_upsert",
- "business": {
-  "id": "3606f3b9-2961-4719-8dd7-166aac08f9ff",
-  "kind": "service",
-  "name": "Karavan Bakımı Deneme",
-  "phone": "+904125344358",
-  "hours": "",
-  "desc": "Deneme",
-  "lat": 40.824017551202374,
-  "lng": 29.385646283626556,
-  "images": [
-   "https://raw.githubusercontent.com/ziyaarslanturk/trailopro/main/isletme-foto/3606f3b9-2961-4719-8dd7-166aac08f9ff/a91abc7fa1cdd9fe7c097a6dafc853aef76c4f45.jpg"
-  ],
-  "createdAt": 1798302212237,
-  "countryCode": "TR"
- }
+ "op": "biz_delete",
+ "id": "3606f3b9-2961-4719-8dd7-166aac08f9ff",
+ "countryCode": "TR"
 }
