@@ -117,6 +117,18 @@ def main():
                 else:
                     spots[i] = s
                 cache[p] = (spots, biz, w)
+            elif op == "move":
+                cc = (rec.get("countryCode") or "").upper()
+                p = pack_path(cc) if cc else None
+                hit = None
+                if p and os.path.exists(p):
+                    spots, biz, w = get(p)
+                    hit = next((x for x in spots if x.get("id") == rec["id"]), None)
+                if hit is None:
+                    print("hata", f, "kamp yeri bulunamadi", file=sys.stderr)
+                    continue
+                hit["lat"], hit["lng"] = rec["lat"], rec["lng"]
+                cache[p] = (spots, biz, w)
             elif op == "delete":
                 sid = rec["id"]
                 cc = (rec.get("countryCode") or "").upper()
