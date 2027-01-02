@@ -118,17 +118,28 @@ def main():
                     spots[i] = s
                 cache[p] = (spots, biz, w)
             elif op == "move":
+                sid = rec["id"]
                 cc = (rec.get("countryCode") or "").upper()
-                p = pack_path(cc) if cc else None
-                hit = None
-                if p and os.path.exists(p):
-                    spots, biz, w = get(p)
-                    hit = next((x for x in spots if x.get("id") == rec["id"]), None)
-                if hit is None:
+                # Once ulke dosyasi ve bolge parcalari (CC_*.json), bulunamazsa tum dosyalar
+                own = [x for x in [pack_path(cc)] + sorted(glob.glob(os.path.join(DATA, cc + "_*.json")) + glob.glob(os.path.join(DATA, cc + "_*.json.gz"))) if cc and os.path.exists(x)]
+                every = sorted(glob.glob(os.path.join(DATA, "*.json")) + glob.glob(os.path.join(DATA, "*.json.gz")))
+                found = False
+                for paths in (own, every):
+                    for p in paths:
+                        if os.path.basename(p).startswith(("silinenler", "index")):
+                            continue
+                        spots, biz, w = cache[p] if p in cache else load(p)
+                        for x in spots:
+                            if x.get("id") == sid:
+                                x["lat"], x["lng"] = rec["lat"], rec["lng"]
+                                cache[p] = (spots, biz, w)
+                                found = True
+                                print("tasindi", sid, "->", p)
+                    if found:
+                        break
+                if not found:
                     print("hata", f, "kamp yeri bulunamadi", file=sys.stderr)
                     continue
-                hit["lat"], hit["lng"] = rec["lat"], rec["lng"]
-                cache[p] = (spots, biz, w)
             elif op == "delete":
                 sid = rec["id"]
                 cc = (rec.get("countryCode") or "").upper()
